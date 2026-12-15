@@ -1,0 +1,33 @@
+/* System Direct2D, DirectWrite and WIC through the MinGW-w64 C bindings.
+ * Their C macros declare aggregate returns by value, but the methods return
+ * them through a hidden pointer; the wrappers below call them correctly. */
+#ifndef ZIRAN_DIRECT2D_SYSTEM_H
+#define ZIRAN_DIRECT2D_SYSTEM_H
+
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#include <initguid.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wincodec.h>
+
+#undef ID2D1SolidColorBrush_GetColor
+#undef ID2D1RenderTarget_GetPixelFormat
+#undef ID2D1RenderTarget_GetSize
+#undef ID2D1RenderTarget_GetPixelSize
+
+#define ZIRAN_D2D_AGGREGATE(T, R, Name)                                                \
+  static inline R T##_##Name(T *object) {                                              \
+    R value;                                                                           \
+    ((R * (STDMETHODCALLTYPE *)(T *, R *))(void (*)(void))object->lpVtbl->Name)(       \
+        object, &value);                                                               \
+    return value;                                                                      \
+  }
+ZIRAN_D2D_AGGREGATE(ID2D1SolidColorBrush, D2D1_COLOR_F, GetColor)
+ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_PIXEL_FORMAT, GetPixelFormat)
+ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_SIZE_F, GetSize)
+ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_SIZE_U, GetPixelSize)
+#undef ZIRAN_D2D_AGGREGATE
+
+#endif

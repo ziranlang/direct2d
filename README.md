@@ -1,3 +1,62 @@
-# direct2d
+# Direct2D for Ziran
 
-C99 Direct2D and DirectWrite for Ziran.
+C99 implementations of a subset of the
+[Direct2D 1.0](https://learn.microsoft.com/windows/win32/direct2d/direct2d-portal) and
+[DirectWrite 1.0](https://learn.microsoft.com/windows/win32/directwrite/direct-write-portal)
+C interfaces. Include `<d2d1.h>`, `<dwrite.h>` and `<wincodec.h>` from a Ziran C
+program, or add this directory to a C99 compiler's include path and link the math
+library.
+
+```c
+#include <d2d1.h>
+#include <stdio.h>
+
+int main(void) {
+  ID2D1Factory *factory = NULL;
+  IWICImagingFactory *wic = NULL;
+  IWICBitmap *bitmap = NULL;
+  ID2D1RenderTarget *target = NULL;
+  ID2D1SolidColorBrush *brush = NULL;
+  D2D1_RENDER_TARGET_PROPERTIES properties = {0};
+  D2D1_COLOR_F white = {1, 1, 1, 1}, blue = {0, 0, 1, 1};
+  D2D1_ROUNDED_RECT button = {{4, 4, 60, 28}, 6, 6};
+  BYTE pixel[4];
+  WICRect probe = {32, 16, 1, 1};
+  CoInitializeEx(NULL, COINIT_MULTITHREADED);
+  D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &IID_ID2D1Factory, NULL,
+                    (void **)&factory);
+  CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                   &IID_IWICImagingFactory, (void **)&wic);
+  IWICImagingFactory_CreateBitmap(wic, 64, 32, &GUID_WICPixelFormat32bppPBGRA,
+                                  WICBitmapCacheOnLoad, &bitmap);
+  ID2D1Factory_CreateWicBitmapRenderTarget(factory, bitmap, &properties, &target);
+  ID2D1RenderTarget_CreateSolidColorBrush(target, &blue, NULL, &brush);
+  ID2D1RenderTarget_BeginDraw(target);
+  ID2D1RenderTarget_Clear(target, &white);
+  ID2D1RenderTarget_FillRoundedRectangle(target, &button, (ID2D1Brush *)brush);
+  ID2D1RenderTarget_EndDraw(target, NULL, NULL);
+  IWICBitmap_CopyPixels(bitmap, &probe, 4, 4, pixel);
+  printf("%d %d %d\n", pixel[2], pixel[1], pixel[0]); /* 0 0 255 */
+  return 0;
+}
+```
+
+The portable backend draws into WIC memory bitmaps in 32bpp premultiplied BGRA
+with antialiased coverage: solid color brushes, rectangles, rounded rectangles,
+ellipses, lines, rectangle, rounded rectangle and ellipse geometries, transforms,
+axis-aligned clips, DPI and the render target state. DirectWrite covers the
+factory and text formats. Text layout, fonts and glyph rendering are not
+implemented yet. Methods return or record failure where Direct2D does; see the
+[coverage suite](https://ziran-lang.org/coverage/direct2d) for what is measured.
+
+On Windows, a native C compiler uses the system Direct2D, DirectWrite and WIC
+instead: include `d2d1.h` from this directory by path and keep the directory off
+the include path, or define `ZIRAN_DIRECT2D_PORTABLE` to use the portable
+backend there too. `system.h` corrects the MinGW-w64 C macros for methods that
+return structures (`GetSize`, `GetPixelSize`, `GetPixelFormat`, `GetColor`); the
+system methods return those through a hidden pointer. Link `d2d1`, `dwrite`,
+`windowscodecs`, `ole32` and `uuid`.
+
+The `d2d1` and `dwrite` entries expose `D2D1IsMatrixInvertible` and
+`DWriteIncrementalTabStop` to TypeScript. Declarations follow Microsoft's
+documentation; no Windows SDK, MinGW-w64 or Wine source is included.
