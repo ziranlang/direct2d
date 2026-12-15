@@ -1,0 +1,1631 @@
+/* Portable Direct2D 1.0 subset rendering into WIC memory bitmaps.
+ * Declarations follow the Microsoft documentation; the rasterizer is
+ * original. Coordinates are device-independent pixels (1/96 inch). */
+#ifndef ZIRAN_DIRECT2D_PORTABLE_H
+#define ZIRAN_DIRECT2D_PORTABLE_H
+
+#include "com.h"
+#include "wic.h"
+
+typedef UINT64 D2D1_TAG;
+
+typedef struct {
+  FLOAT x, y;
+} D2D1_POINT_2F;
+
+typedef D2D1_POINT_2F D2D_POINT_2F;
+
+typedef struct {
+  FLOAT width, height;
+} D2D1_SIZE_F;
+
+typedef struct {
+  UINT32 width, height;
+} D2D1_SIZE_U;
+
+typedef struct {
+  FLOAT left, top, right, bottom;
+} D2D1_RECT_F;
+
+typedef D2D1_RECT_F D2D_RECT_F;
+
+typedef struct {
+  FLOAT r, g, b, a;
+} D2D1_COLOR_F;
+
+typedef struct {
+  FLOAT _11, _12, _21, _22, _31, _32;
+} D2D1_MATRIX_3X2_F;
+
+typedef D2D1_MATRIX_3X2_F D2D_MATRIX_3X2_F;
+
+typedef struct {
+  D2D1_RECT_F rect;
+  FLOAT radiusX, radiusY;
+} D2D1_ROUNDED_RECT;
+
+typedef struct {
+  D2D1_POINT_2F point;
+  FLOAT radiusX, radiusY;
+} D2D1_ELLIPSE;
+
+typedef enum {
+  D2D1_FACTORY_TYPE_SINGLE_THREADED = 0,
+  D2D1_FACTORY_TYPE_MULTI_THREADED = 1
+} D2D1_FACTORY_TYPE;
+
+typedef enum {
+  D2D1_DEBUG_LEVEL_NONE = 0,
+  D2D1_DEBUG_LEVEL_ERROR = 1,
+  D2D1_DEBUG_LEVEL_WARNING = 2,
+  D2D1_DEBUG_LEVEL_INFORMATION = 3
+} D2D1_DEBUG_LEVEL;
+
+typedef struct {
+  D2D1_DEBUG_LEVEL debugLevel;
+} D2D1_FACTORY_OPTIONS;
+
+typedef enum {
+  D2D1_ANTIALIAS_MODE_PER_PRIMITIVE = 0,
+  D2D1_ANTIALIAS_MODE_ALIASED = 1
+} D2D1_ANTIALIAS_MODE;
+
+typedef enum {
+  D2D1_TEXT_ANTIALIAS_MODE_DEFAULT = 0,
+  D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE = 1,
+  D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE = 2,
+  D2D1_TEXT_ANTIALIAS_MODE_ALIASED = 3
+} D2D1_TEXT_ANTIALIAS_MODE;
+
+typedef enum { DXGI_FORMAT_UNKNOWN = 0, DXGI_FORMAT_B8G8R8A8_UNORM = 87 } DXGI_FORMAT;
+
+typedef enum {
+  D2D1_ALPHA_MODE_UNKNOWN = 0,
+  D2D1_ALPHA_MODE_PREMULTIPLIED = 1,
+  D2D1_ALPHA_MODE_STRAIGHT = 2,
+  D2D1_ALPHA_MODE_IGNORE = 3
+} D2D1_ALPHA_MODE;
+
+typedef struct {
+  DXGI_FORMAT format;
+  D2D1_ALPHA_MODE alphaMode;
+} D2D1_PIXEL_FORMAT;
+
+typedef enum {
+  D2D1_RENDER_TARGET_TYPE_DEFAULT = 0,
+  D2D1_RENDER_TARGET_TYPE_SOFTWARE = 1,
+  D2D1_RENDER_TARGET_TYPE_HARDWARE = 2
+} D2D1_RENDER_TARGET_TYPE;
+
+typedef enum { D2D1_RENDER_TARGET_USAGE_NONE = 0 } D2D1_RENDER_TARGET_USAGE;
+
+typedef enum { D2D1_FEATURE_LEVEL_DEFAULT = 0 } D2D1_FEATURE_LEVEL;
+
+typedef struct {
+  D2D1_RENDER_TARGET_TYPE type;
+  D2D1_PIXEL_FORMAT pixelFormat;
+  FLOAT dpiX, dpiY;
+  D2D1_RENDER_TARGET_USAGE usage;
+  D2D1_FEATURE_LEVEL minLevel;
+} D2D1_RENDER_TARGET_PROPERTIES;
+
+typedef struct {
+  FLOAT opacity;
+  D2D1_MATRIX_3X2_F transform;
+} D2D1_BRUSH_PROPERTIES;
+
+#define D2DERR_WRONG_STATE ((HRESULT)0x88990001)
+#define D2DERR_NOT_INITIALIZED ((HRESULT)0x88990002)
+#define D2D1_DEFAULT_FLATTENING_TOLERANCE (0.25f)
+
+static const IID IID_ID2D1Resource = {
+    0x2cd90691, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1Brush = {
+    0x2cd906a8, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1SolidColorBrush = {
+    0x2cd906a9, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1Geometry = {
+    0x2cd906a1, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1RectangleGeometry = {
+    0x2cd906a2, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1RoundedRectangleGeometry = {
+    0x2cd906a3, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1EllipseGeometry = {
+    0x2cd906a4, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1RenderTarget = {
+    0x2cd90694, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1Factory = {
+    0x06152247, 0x6f50, 0x465a, {0x92, 0x45, 0x11, 0x8b, 0xfd, 0x3b, 0x60, 0x07}};
+
+typedef struct ID2D1Factory ID2D1Factory;
+typedef struct ID2D1Resource ID2D1Resource;
+typedef struct ID2D1Brush ID2D1Brush;
+typedef struct ID2D1SolidColorBrush ID2D1SolidColorBrush;
+typedef struct ID2D1Geometry ID2D1Geometry;
+typedef struct ID2D1RectangleGeometry ID2D1RectangleGeometry;
+typedef struct ID2D1RoundedRectangleGeometry ID2D1RoundedRectangleGeometry;
+typedef struct ID2D1EllipseGeometry ID2D1EllipseGeometry;
+typedef struct ID2D1RenderTarget ID2D1RenderTarget;
+typedef struct ID2D1StrokeStyle ID2D1StrokeStyle;
+
+/* ---- matrices ---------------------------------------------------------- */
+
+static const D2D1_MATRIX_3X2_F d2d_identity = {1, 0, 0, 1, 0, 0};
+
+D2D_API D2D1_MATRIX_3X2_F d2d_multiply(const D2D1_MATRIX_3X2_F *a,
+                                       const D2D1_MATRIX_3X2_F *b) {
+  /* A then B, in row-vector convention. */
+  D2D1_MATRIX_3X2_F m = {a->_11 * b->_11 + a->_12 * b->_21,
+                         a->_11 * b->_12 + a->_12 * b->_22,
+                         a->_21 * b->_11 + a->_22 * b->_21,
+                         a->_21 * b->_12 + a->_22 * b->_22,
+                         a->_31 * b->_11 + a->_32 * b->_21 + b->_31,
+                         a->_31 * b->_12 + a->_32 * b->_22 + b->_32};
+  return m;
+}
+
+D2D_API void d2d_apply(const D2D1_MATRIX_3X2_F *m, double x, double y, double *ox,
+                       double *oy) {
+  *ox = x * m->_11 + y * m->_21 + m->_31;
+  *oy = x * m->_12 + y * m->_22 + m->_32;
+}
+
+D2D_API void D2D1MakeRotateMatrix(FLOAT angle, D2D1_POINT_2F center,
+                                  D2D1_MATRIX_3X2_F *matrix) {
+  double r = angle * 3.14159265358979323846 / 180.0, c = cos(r), s = sin(r);
+  matrix->_11 = (FLOAT)c;
+  matrix->_12 = (FLOAT)s;
+  matrix->_21 = (FLOAT)-s;
+  matrix->_22 = (FLOAT)c;
+  matrix->_31 = (FLOAT)(center.x - center.x * c + center.y * s);
+  matrix->_32 = (FLOAT)(center.y - center.x * s - center.y * c);
+}
+
+D2D_API void D2D1MakeSkewMatrix(FLOAT angleX, FLOAT angleY, D2D1_POINT_2F center,
+                                D2D1_MATRIX_3X2_F *matrix) {
+  double tx = tan(angleX * 3.14159265358979323846 / 180.0);
+  double ty = tan(angleY * 3.14159265358979323846 / 180.0);
+  matrix->_11 = 1;
+  matrix->_12 = (FLOAT)ty;
+  matrix->_21 = (FLOAT)tx;
+  matrix->_22 = 1;
+  matrix->_31 = (FLOAT)(-center.y * tx);
+  matrix->_32 = (FLOAT)(-center.x * ty);
+}
+
+D2D_API BOOL D2D1IsMatrixInvertible(const D2D1_MATRIX_3X2_F *m) {
+  double det = (double)m->_11 * m->_22 - (double)m->_12 * m->_21;
+  return det != 0 && isfinite(det);
+}
+
+D2D_API BOOL D2D1InvertMatrix(D2D1_MATRIX_3X2_F *m) {
+  double det = (double)m->_11 * m->_22 - (double)m->_12 * m->_21;
+  if (det == 0 || !isfinite(det)) {
+    return FALSE;
+  }
+  D2D1_MATRIX_3X2_F r;
+  r._11 = (FLOAT)(m->_22 / det);
+  r._12 = (FLOAT)(-m->_12 / det);
+  r._21 = (FLOAT)(-m->_21 / det);
+  r._22 = (FLOAT)(m->_11 / det);
+  r._31 = (FLOAT)(((double)m->_21 * m->_32 - (double)m->_22 * m->_31) / det);
+  r._32 = (FLOAT)(((double)m->_12 * m->_31 - (double)m->_11 * m->_32) / det);
+  *m = r;
+  return TRUE;
+}
+
+/* ---- shapes and polygons ------------------------------------------------ */
+
+enum {
+  D2D_SHAPE_RECT = 1,
+  D2D_SHAPE_ROUNDED = 2,
+  D2D_SHAPE_ELLIPSE = 3,
+  D2D_SHAPE_LINE = 4
+};
+
+typedef struct {
+  int kind;
+  double x0, y0, x1, y1, rx, ry; /* box (or line ends) and corner radii */
+} D2dShape;
+
+typedef struct {
+  double *xy;
+  int count, capacity;
+  int *ends; /* exclusive end index of each closed contour */
+  int contours, contour_capacity;
+} D2dPolygon;
+
+D2D_API void d2d_polygon_free(D2dPolygon *p) {
+  free(p->xy);
+  free(p->ends);
+  memset(p, 0, sizeof *p);
+}
+
+D2D_API int d2d_polygon_point(D2dPolygon *p, const D2D1_MATRIX_3X2_F *m, double x,
+                              double y) {
+  if (p->count == p->capacity) {
+    int capacity = p->capacity ? p->capacity * 2 : 64;
+    double *xy = (double *)realloc(p->xy, sizeof(double) * 2 * (size_t)capacity);
+    if (!xy) {
+      return 0;
+    }
+    p->xy = xy;
+    p->capacity = capacity;
+  }
+  d2d_apply(m, x, y, &p->xy[2 * p->count], &p->xy[2 * p->count + 1]);
+  p->count++;
+  return 1;
+}
+
+D2D_API int d2d_polygon_close(D2dPolygon *p) {
+  if (p->contours == p->contour_capacity) {
+    int capacity = p->contour_capacity ? p->contour_capacity * 2 : 4;
+    int *ends = (int *)realloc(p->ends, sizeof(int) * (size_t)capacity);
+    if (!ends) {
+      return 0;
+    }
+    p->ends = ends;
+    p->contour_capacity = capacity;
+  }
+  p->ends[p->contours++] = p->count;
+  return 1;
+}
+
+/* Segments for a quarter arc of radius R device pixels. */
+D2D_API int d2d_arc_steps(double r) {
+  int n = (int)ceil(sqrt(r > 0 ? r : 0) * 2.5);
+  return n < 2 ? 2 : n > 64 ? 64 : n;
+}
+
+D2D_API double d2d_scale(const D2D1_MATRIX_3X2_F *m) {
+  double a = sqrt((double)m->_11 * m->_11 + (double)m->_12 * m->_12);
+  double b = sqrt((double)m->_21 * m->_21 + (double)m->_22 * m->_22);
+  return a > b ? a : b;
+}
+
+/* Appends one closed contour, clockwise on screen, or counter-clockwise when
+ * REVERSE is set. Rounded corners and ellipses are flattened. */
+D2D_API int d2d_contour(D2dPolygon *p, const D2dShape *s, const D2D1_MATRIX_3X2_F *m,
+                        int reverse, int fine) {
+  double w = s->x1 - s->x0, h = s->y1 - s->y0;
+  double rx = s->rx, ry = s->ry;
+  if (s->kind == D2D_SHAPE_RECT || rx <= 0 || ry <= 0) {
+    rx = ry = 0;
+  }
+  if (s->kind == D2D_SHAPE_ELLIPSE) {
+    rx = w / 2;
+    ry = h / 2;
+  }
+  rx = rx > w / 2 ? w / 2 : rx;
+  ry = ry > h / 2 ? h / 2 : ry;
+  int steps = 0;
+  if (rx > 0 && ry > 0) {
+    steps = fine ? 256 : d2d_arc_steps((rx > ry ? rx : ry) * d2d_scale(m));
+  }
+  /* Corner centres in clockwise order: top-right, bottom-right, bottom-left,
+   * top-left; each arc sweeps 90 degrees. */
+  double cx[4] = {s->x1 - rx, s->x1 - rx, s->x0 + rx, s->x0 + rx};
+  double cy[4] = {s->y0 + ry, s->y1 - ry, s->y1 - ry, s->y0 + ry};
+  int first = p->count;
+  for (int corner = 0; corner < 4; corner++) {
+    double start = (corner - 1) * 3.14159265358979323846 / 2;
+    for (int i = 0; i <= steps; i++) {
+      if (steps && i == steps && s->kind == D2D_SHAPE_ELLIPSE) {
+        break; /* the next arc starts at the same point */
+      }
+      double a = start + (steps ? (3.14159265358979323846 / 2) * i / steps : 0);
+      double x = cx[corner] + rx * cos(a), y = cy[corner] + ry * sin(a);
+      if (!steps) {
+        x = corner == 0 || corner == 1 ? s->x1 : s->x0;
+        y = corner == 1 || corner == 2 ? s->y1 : s->y0;
+      }
+      if (!d2d_polygon_point(p, m, x, y)) {
+        return 0;
+      }
+    }
+  }
+  if (reverse) {
+    for (int a = first, b = p->count - 1; a < b; a++, b--) {
+      double tx = p->xy[2 * a], ty = p->xy[2 * a + 1];
+      p->xy[2 * a] = p->xy[2 * b];
+      p->xy[2 * a + 1] = p->xy[2 * b + 1];
+      p->xy[2 * b] = tx;
+      p->xy[2 * b + 1] = ty;
+    }
+  }
+  return d2d_polygon_close(p);
+}
+
+/* Fill outline of SHAPE, or its stroke of WIDTH when STROKE is set. Strokes of
+ * closed shapes are the ring between the shape grown and shrunk by half the
+ * width, with miter corners for rectangles; lines get flat caps. */
+D2D_API int d2d_outline(D2dPolygon *p, const D2dShape *s, const D2D1_MATRIX_3X2_F *m,
+                        int stroke, double width, int fine) {
+  double half = width / 2;
+  if (s->kind == D2D_SHAPE_LINE) {
+    double dx = s->x1 - s->x0, dy = s->y1 - s->y0, length = sqrt(dx * dx + dy * dy);
+    if (length == 0) {
+      return 1;
+    }
+    double nx = -dy / length * half, ny = dx / length * half;
+    return d2d_polygon_point(p, m, s->x0 + nx, s->y0 + ny) &&
+           d2d_polygon_point(p, m, s->x1 + nx, s->y1 + ny) &&
+           d2d_polygon_point(p, m, s->x1 - nx, s->y1 - ny) &&
+           d2d_polygon_point(p, m, s->x0 - nx, s->y0 - ny) && d2d_polygon_close(p);
+  }
+  if (!stroke) {
+    return d2d_contour(p, s, m, 0, fine);
+  }
+  D2dShape outer = *s, inner = *s;
+  outer.x0 -= half;
+  outer.y0 -= half;
+  outer.x1 += half;
+  outer.y1 += half;
+  inner.x0 += half;
+  inner.y0 += half;
+  inner.x1 -= half;
+  inner.y1 -= half;
+  if (s->kind == D2D_SHAPE_ROUNDED && s->rx > 0 && s->ry > 0) {
+    outer.rx += half;
+    outer.ry += half;
+    inner.rx = s->rx - half > 0 ? s->rx - half : 0;
+    inner.ry = s->ry - half > 0 ? s->ry - half : 0;
+  }
+  if (!d2d_contour(p, &outer, m, 0, fine)) {
+    return 0;
+  }
+  if (inner.x1 > inner.x0 && inner.y1 > inner.y0) {
+    return d2d_contour(p, &inner, m, 1, fine);
+  }
+  return 1;
+}
+
+D2D_API int d2d_winding(const D2dPolygon *p, double x, double y) {
+  int winding = 0, start = 0;
+  for (int c = 0; c < p->contours; c++) {
+    int end = p->ends[c];
+    for (int i = start; i < end; i++) {
+      int j = i + 1 < end ? i + 1 : start;
+      double ax = p->xy[2 * i], ay = p->xy[2 * i + 1];
+      double bx = p->xy[2 * j], by = p->xy[2 * j + 1];
+      if ((ay <= y) != (by <= y)) {
+        double t = (y - ay) / (by - ay);
+        if (ax + t * (bx - ax) > x) {
+          winding += by > ay ? 1 : -1;
+        }
+      }
+    }
+    start = end;
+  }
+  return winding;
+}
+
+/* Squared distance from (x, y) to the polygon's edges. */
+D2D_API double d2d_edge_distance(const D2dPolygon *p, double x, double y) {
+  double best = 1e300;
+  int start = 0;
+  for (int c = 0; c < p->contours; c++) {
+    int end = p->ends[c];
+    for (int i = start; i < end; i++) {
+      int j = i + 1 < end ? i + 1 : start;
+      double ax = p->xy[2 * i], ay = p->xy[2 * i + 1];
+      double dx = p->xy[2 * j] - ax, dy = p->xy[2 * j + 1] - ay;
+      double t = dx || dy ? ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy) : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      double ex = ax + t * dx - x, ey = ay + t * dy - y;
+      double d = ex * ex + ey * ey;
+      best = d < best ? d : best;
+    }
+    start = end;
+  }
+  return best;
+}
+
+/* ---- rasterizer --------------------------------------------------------- */
+
+enum { D2D_SUBSAMPLES = 5 };
+
+typedef struct {
+  double x0, y0, x1, y1; /* device clip, fractional */
+} D2dClip;
+
+/* Fraction of the pixel square [x, x+1) covered by [a, b). */
+D2D_API double d2d_span(double a, double b, int x) {
+  double l = a > x ? a : x, r = b < x + 1 ? b : x + 1;
+  return r > l ? r - l : 0;
+}
+
+D2D_API double d2d_clip_coverage(const D2dClip *c, int x, int y, int aliased) {
+  if (aliased) {
+    double px = x + 0.5, py = y + 0.5;
+    return px >= c->x0 && px < c->x1 && py >= c->y0 && py < c->y1;
+  }
+  return d2d_span(c->x0, c->x1, x) * d2d_span(c->y0, c->y1, y);
+}
+
+D2D_API void d2d_blend(BYTE *px, const double *premultiplied, double coverage) {
+  /* Premultiplied source-over in BGRA byte order. */
+  double a = premultiplied[3] * coverage;
+  if (a <= 0) {
+    return;
+  }
+  for (int i = 0; i < 4; i++) {
+    double src = premultiplied[i] * coverage * 255.0;
+    double v = src + px[i] * (1 - a);
+    px[i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
+  }
+}
+
+typedef struct {
+  BYTE *pixels;
+  int width, height, stride;
+} D2dSurface;
+
+/* Fills POLYGON (nonzero winding) with COLOR (premultiplied BGRA, 0..1). */
+D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
+                             const double *color, const D2dClip *clip, int aliased) {
+  if (!p->count) {
+    return 1;
+  }
+  double top = 1e300, bottom = -1e300;
+  for (int i = 0; i < p->count; i++) {
+    double y = p->xy[2 * i + 1];
+    top = y < top ? y : top;
+    bottom = y > bottom ? y : bottom;
+  }
+  int y0 = (int)floor(top > clip->y0 ? top : clip->y0);
+  int y1 = (int)ceil(bottom < clip->y1 ? bottom : clip->y1);
+  y0 = y0 < 0 ? 0 : y0;
+  y1 = y1 > s->height ? s->height : y1;
+  double *cover = (double *)calloc((size_t)s->width + 2, sizeof(double));
+  double *hits = (double *)malloc(sizeof(double) * (size_t)p->count);
+  int *dirs = (int *)malloc(sizeof(int) * (size_t)p->count);
+  if (!cover || !hits || !dirs) {
+    free(cover);
+    free(hits);
+    free(dirs);
+    return 0;
+  }
+  int samples = aliased ? 1 : D2D_SUBSAMPLES;
+  for (int y = y0; y < y1; y++) {
+    int touched = 0, left = s->width, right = 0;
+    for (int sub = 0; sub < samples; sub++) {
+      double sy = y + (sub + 0.5) / samples;
+      int n = 0, start = 0;
+      for (int c = 0; c < p->contours; c++) {
+        int end = p->ends[c];
+        for (int i = start; i < end; i++) {
+          int j = i + 1 < end ? i + 1 : start;
+          double ay = p->xy[2 * i + 1], by = p->xy[2 * j + 1];
+          if ((ay <= sy) != (by <= sy)) {
+            double ax = p->xy[2 * i], bx = p->xy[2 * j];
+            hits[n] = ax + (sy - ay) / (by - ay) * (bx - ax);
+            dirs[n++] = by > ay ? 1 : -1;
+          }
+        }
+        start = end;
+      }
+      for (int i = 1; i < n; i++) { /* insertion sort: few crossings per row */
+        double h = hits[i];
+        int d = dirs[i], k = i - 1;
+        while (k >= 0 && hits[k] > h) {
+          hits[k + 1] = hits[k];
+          dirs[k + 1] = dirs[k];
+          k--;
+        }
+        hits[k + 1] = h;
+        dirs[k + 1] = d;
+      }
+      int winding = 0;
+      for (int i = 0; i + 1 < n; i++) {
+        winding += dirs[i];
+        if (!winding) {
+          continue;
+        }
+        double a = hits[i], b = hits[i + 1];
+        if (aliased) { /* pixel centres inside the span */
+          a = ceil(a - 0.5) + 0.5;
+          b = ceil(b - 0.5) - 0.5;
+          if (b < a) {
+            continue;
+          }
+          a -= 0.5;
+          b += 0.5;
+        }
+        int xa = (int)floor(a), xb = (int)ceil(b);
+        xa = xa < 0 ? 0 : xa;
+        xb = xb > s->width ? s->width : xb;
+        for (int x = xa; x < xb; x++) {
+          cover[x] += d2d_span(a, b, x) / samples;
+        }
+        if (xa < xb) {
+          touched = 1;
+          left = xa < left ? xa : left;
+          right = xb > right ? xb : right;
+        }
+      }
+    }
+    if (!touched) {
+      continue;
+    }
+    BYTE *row = s->pixels + (size_t)y * s->stride;
+    for (int x = left; x < right; x++) {
+      double c = cover[x] > 1 ? 1 : cover[x];
+      cover[x] = 0;
+      if (c > 0) {
+        c *= d2d_clip_coverage(clip, x, y, 0);
+        d2d_blend(row + 4 * x, color, c);
+      }
+    }
+  }
+  free(cover);
+  free(hits);
+  free(dirs);
+  return 1;
+}
+
+/* ---- method tables ------------------------------------------------------ */
+
+#define D2D_UNKNOWN_METHODS(T)                                                         \
+  HRESULT (*QueryInterface)(T * This, REFIID riid, void **object);                     \
+  ULONG (*AddRef)(T * This);                                                           \
+  ULONG (*Release)(T * This);
+#define D2D_RESOURCE_METHODS(T)                                                        \
+  D2D_UNKNOWN_METHODS(T)                                                               \
+  void (*GetFactory)(T * This, ID2D1Factory * *factory);
+#define D2D_BRUSH_METHODS(T)                                                           \
+  D2D_RESOURCE_METHODS(T)                                                              \
+  void (*SetOpacity)(T * This, FLOAT opacity);                                         \
+  void (*SetTransform)(T * This, const D2D1_MATRIX_3X2_F *transform);                  \
+  FLOAT (*GetOpacity)(T * This);                                                       \
+  void (*GetTransform)(T * This, D2D1_MATRIX_3X2_F * transform);
+#define D2D_GEOMETRY_METHODS(T)                                                        \
+  D2D_RESOURCE_METHODS(T)                                                              \
+  HRESULT (*GetBounds)(T * This, const D2D1_MATRIX_3X2_F *transform,                   \
+                       D2D1_RECT_F *bounds);                                           \
+  HRESULT (*StrokeContainsPoint)(T * This, D2D1_POINT_2F point, FLOAT strokeWidth,     \
+                                 ID2D1StrokeStyle * strokeStyle,                       \
+                                 const D2D1_MATRIX_3X2_F *transform, FLOAT tolerance,  \
+                                 BOOL *contains);                                      \
+  HRESULT (*FillContainsPoint)(T * This, D2D1_POINT_2F point,                          \
+                               const D2D1_MATRIX_3X2_F *transform, FLOAT tolerance,    \
+                               BOOL *contains);                                        \
+  HRESULT (*ComputeArea)(T * This, const D2D1_MATRIX_3X2_F *transform,                 \
+                         FLOAT tolerance, FLOAT *area);                                \
+  HRESULT (*ComputeLength)(T * This, const D2D1_MATRIX_3X2_F *transform,               \
+                           FLOAT tolerance, FLOAT *length);
+
+typedef struct ID2D1ResourceVtbl {
+  D2D_RESOURCE_METHODS(ID2D1Resource)
+} ID2D1ResourceVtbl;
+
+struct ID2D1Resource {
+  const ID2D1ResourceVtbl *lpVtbl;
+};
+
+typedef struct ID2D1BrushVtbl {
+  D2D_BRUSH_METHODS(ID2D1Brush)
+} ID2D1BrushVtbl;
+
+struct ID2D1Brush {
+  const ID2D1BrushVtbl *lpVtbl;
+};
+
+typedef struct ID2D1SolidColorBrushVtbl {
+  D2D_BRUSH_METHODS(ID2D1SolidColorBrush)
+  void (*SetColor)(ID2D1SolidColorBrush *This, const D2D1_COLOR_F *color);
+  D2D1_COLOR_F *(*GetColor)(ID2D1SolidColorBrush *This, D2D1_COLOR_F *color);
+} ID2D1SolidColorBrushVtbl;
+
+struct ID2D1SolidColorBrush {
+  const ID2D1SolidColorBrushVtbl *lpVtbl;
+};
+
+typedef struct ID2D1GeometryVtbl {
+  D2D_GEOMETRY_METHODS(ID2D1Geometry)
+} ID2D1GeometryVtbl;
+
+struct ID2D1Geometry {
+  const ID2D1GeometryVtbl *lpVtbl;
+};
+
+typedef struct ID2D1RectangleGeometryVtbl {
+  D2D_GEOMETRY_METHODS(ID2D1RectangleGeometry)
+  void (*GetRect)(ID2D1RectangleGeometry *This, D2D1_RECT_F *rect);
+} ID2D1RectangleGeometryVtbl;
+
+struct ID2D1RectangleGeometry {
+  const ID2D1RectangleGeometryVtbl *lpVtbl;
+};
+
+typedef struct ID2D1RoundedRectangleGeometryVtbl {
+  D2D_GEOMETRY_METHODS(ID2D1RoundedRectangleGeometry)
+  void (*GetRoundedRect)(ID2D1RoundedRectangleGeometry *This, D2D1_ROUNDED_RECT *rect);
+} ID2D1RoundedRectangleGeometryVtbl;
+
+struct ID2D1RoundedRectangleGeometry {
+  const ID2D1RoundedRectangleGeometryVtbl *lpVtbl;
+};
+
+typedef struct ID2D1EllipseGeometryVtbl {
+  D2D_GEOMETRY_METHODS(ID2D1EllipseGeometry)
+  void (*GetEllipse)(ID2D1EllipseGeometry *This, D2D1_ELLIPSE *ellipse);
+} ID2D1EllipseGeometryVtbl;
+
+struct ID2D1EllipseGeometry {
+  const ID2D1EllipseGeometryVtbl *lpVtbl;
+};
+
+typedef struct ID2D1RenderTargetVtbl {
+  D2D_RESOURCE_METHODS(ID2D1RenderTarget)
+  HRESULT (*CreateSolidColorBrush)(ID2D1RenderTarget *This, const D2D1_COLOR_F *color,
+                                   const D2D1_BRUSH_PROPERTIES *properties,
+                                   ID2D1SolidColorBrush **brush);
+  void (*DrawLine)(ID2D1RenderTarget *This, D2D1_POINT_2F p0, D2D1_POINT_2F p1,
+                   ID2D1Brush *brush, FLOAT strokeWidth, ID2D1StrokeStyle *strokeStyle);
+  void (*DrawRectangle)(ID2D1RenderTarget *This, const D2D1_RECT_F *rect,
+                        ID2D1Brush *brush, FLOAT strokeWidth,
+                        ID2D1StrokeStyle *strokeStyle);
+  void (*FillRectangle)(ID2D1RenderTarget *This, const D2D1_RECT_F *rect,
+                        ID2D1Brush *brush);
+  void (*DrawRoundedRectangle)(ID2D1RenderTarget *This, const D2D1_ROUNDED_RECT *rect,
+                               ID2D1Brush *brush, FLOAT strokeWidth,
+                               ID2D1StrokeStyle *strokeStyle);
+  void (*FillRoundedRectangle)(ID2D1RenderTarget *This, const D2D1_ROUNDED_RECT *rect,
+                               ID2D1Brush *brush);
+  void (*DrawEllipse)(ID2D1RenderTarget *This, const D2D1_ELLIPSE *ellipse,
+                      ID2D1Brush *brush, FLOAT strokeWidth,
+                      ID2D1StrokeStyle *strokeStyle);
+  void (*FillEllipse)(ID2D1RenderTarget *This, const D2D1_ELLIPSE *ellipse,
+                      ID2D1Brush *brush);
+  void (*DrawGeometry)(ID2D1RenderTarget *This, ID2D1Geometry *geometry,
+                       ID2D1Brush *brush, FLOAT strokeWidth,
+                       ID2D1StrokeStyle *strokeStyle);
+  void (*FillGeometry)(ID2D1RenderTarget *This, ID2D1Geometry *geometry,
+                       ID2D1Brush *brush, ID2D1Brush *opacityBrush);
+  void (*SetTransform)(ID2D1RenderTarget *This, const D2D1_MATRIX_3X2_F *transform);
+  void (*GetTransform)(ID2D1RenderTarget *This, D2D1_MATRIX_3X2_F *transform);
+  void (*SetAntialiasMode)(ID2D1RenderTarget *This, D2D1_ANTIALIAS_MODE mode);
+  D2D1_ANTIALIAS_MODE (*GetAntialiasMode)(ID2D1RenderTarget *This);
+  void (*SetTextAntialiasMode)(ID2D1RenderTarget *This, D2D1_TEXT_ANTIALIAS_MODE mode);
+  D2D1_TEXT_ANTIALIAS_MODE (*GetTextAntialiasMode)(ID2D1RenderTarget *This);
+  void (*SetTags)(ID2D1RenderTarget *This, D2D1_TAG tag1, D2D1_TAG tag2);
+  void (*GetTags)(ID2D1RenderTarget *This, D2D1_TAG *tag1, D2D1_TAG *tag2);
+  void (*PushAxisAlignedClip)(ID2D1RenderTarget *This, const D2D1_RECT_F *rect,
+                              D2D1_ANTIALIAS_MODE mode);
+  void (*PopAxisAlignedClip)(ID2D1RenderTarget *This);
+  void (*Clear)(ID2D1RenderTarget *This, const D2D1_COLOR_F *color);
+  void (*BeginDraw)(ID2D1RenderTarget *This);
+  HRESULT (*EndDraw)(ID2D1RenderTarget *This, D2D1_TAG *tag1, D2D1_TAG *tag2);
+  D2D1_PIXEL_FORMAT *(*GetPixelFormat)(ID2D1RenderTarget *This,
+                                       D2D1_PIXEL_FORMAT *format);
+  void (*SetDpi)(ID2D1RenderTarget *This, FLOAT dpiX, FLOAT dpiY);
+  void (*GetDpi)(ID2D1RenderTarget *This, FLOAT *dpiX, FLOAT *dpiY);
+  D2D1_SIZE_F *(*GetSize)(ID2D1RenderTarget *This, D2D1_SIZE_F *size);
+  D2D1_SIZE_U *(*GetPixelSize)(ID2D1RenderTarget *This, D2D1_SIZE_U *size);
+} ID2D1RenderTargetVtbl;
+
+struct ID2D1RenderTarget {
+  const ID2D1RenderTargetVtbl *lpVtbl;
+};
+
+typedef struct ID2D1FactoryVtbl {
+  D2D_UNKNOWN_METHODS(ID2D1Factory)
+  HRESULT (*ReloadSystemMetrics)(ID2D1Factory *This);
+  void (*GetDesktopDpi)(ID2D1Factory *This, FLOAT *dpiX, FLOAT *dpiY);
+  HRESULT (*CreateRectangleGeometry)(ID2D1Factory *This, const D2D1_RECT_F *rect,
+                                     ID2D1RectangleGeometry **geometry);
+  HRESULT (*CreateRoundedRectangleGeometry)(ID2D1Factory *This,
+                                            const D2D1_ROUNDED_RECT *rect,
+                                            ID2D1RoundedRectangleGeometry **geometry);
+  HRESULT (*CreateEllipseGeometry)(ID2D1Factory *This, const D2D1_ELLIPSE *ellipse,
+                                   ID2D1EllipseGeometry **geometry);
+  HRESULT (*CreateWicBitmapRenderTarget)(
+      ID2D1Factory *This, IWICBitmap *target,
+      const D2D1_RENDER_TARGET_PROPERTIES *properties,
+      ID2D1RenderTarget **renderTarget);
+} ID2D1FactoryVtbl;
+
+struct ID2D1Factory {
+  const ID2D1FactoryVtbl *lpVtbl;
+};
+
+/* Aggregates return through a pointer in the method table, matching the
+ * Windows ABI; these wrappers return them by value as documented. */
+D2D_API D2D1_COLOR_F ID2D1SolidColorBrush_GetColor(ID2D1SolidColorBrush *b) {
+  D2D1_COLOR_F c;
+  b->lpVtbl->GetColor(b, &c);
+  return c;
+}
+
+D2D_API D2D1_PIXEL_FORMAT ID2D1RenderTarget_GetPixelFormat(ID2D1RenderTarget *t) {
+  D2D1_PIXEL_FORMAT f;
+  t->lpVtbl->GetPixelFormat(t, &f);
+  return f;
+}
+
+D2D_API D2D1_SIZE_F ID2D1RenderTarget_GetSize(ID2D1RenderTarget *t) {
+  D2D1_SIZE_F s;
+  t->lpVtbl->GetSize(t, &s);
+  return s;
+}
+
+D2D_API D2D1_SIZE_U ID2D1RenderTarget_GetPixelSize(ID2D1RenderTarget *t) {
+  D2D1_SIZE_U s;
+  t->lpVtbl->GetPixelSize(t, &s);
+  return s;
+}
+
+#define ID2D1Factory_QueryInterface(this, A, B)                                        \
+  (this)->lpVtbl->QueryInterface(this, A, B)
+#define ID2D1Factory_AddRef(this) (this)->lpVtbl->AddRef(this)
+#define ID2D1Factory_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1Factory_GetDesktopDpi(this, A, B) (this)->lpVtbl->GetDesktopDpi(this, A, B)
+#define ID2D1Factory_CreateRectangleGeometry(this, A, B)                               \
+  (this)->lpVtbl->CreateRectangleGeometry(this, A, B)
+#define ID2D1Factory_CreateRoundedRectangleGeometry(this, A, B)                        \
+  (this)->lpVtbl->CreateRoundedRectangleGeometry(this, A, B)
+#define ID2D1Factory_CreateEllipseGeometry(this, A, B)                                 \
+  (this)->lpVtbl->CreateEllipseGeometry(this, A, B)
+#define ID2D1Factory_CreateWicBitmapRenderTarget(this, A, B, C)                        \
+  (this)->lpVtbl->CreateWicBitmapRenderTarget(this, A, B, C)
+#define ID2D1Resource_GetFactory(this, A) (this)->lpVtbl->GetFactory(this, A)
+#define ID2D1Resource_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1Brush_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1Brush_SetOpacity(this, A) (this)->lpVtbl->SetOpacity(this, A)
+#define ID2D1Brush_GetOpacity(this) (this)->lpVtbl->GetOpacity(this)
+#define ID2D1Brush_SetTransform(this, A) (this)->lpVtbl->SetTransform(this, A)
+#define ID2D1Brush_GetTransform(this, A) (this)->lpVtbl->GetTransform(this, A)
+#define ID2D1SolidColorBrush_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1SolidColorBrush_SetOpacity(this, A) (this)->lpVtbl->SetOpacity(this, A)
+#define ID2D1SolidColorBrush_SetColor(this, A) (this)->lpVtbl->SetColor(this, A)
+#define ID2D1Geometry_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1Geometry_GetBounds(this, A, B) (this)->lpVtbl->GetBounds(this, A, B)
+#define ID2D1Geometry_StrokeContainsPoint(this, A, B, C, D, E, F)                      \
+  (this)->lpVtbl->StrokeContainsPoint(this, A, B, C, D, E, F)
+#define ID2D1Geometry_FillContainsPoint(this, A, B, C, D)                              \
+  (this)->lpVtbl->FillContainsPoint(this, A, B, C, D)
+#define ID2D1Geometry_ComputeArea(this, A, B, C)                                       \
+  (this)->lpVtbl->ComputeArea(this, A, B, C)
+#define ID2D1Geometry_ComputeLength(this, A, B, C)                                     \
+  (this)->lpVtbl->ComputeLength(this, A, B, C)
+#define ID2D1RectangleGeometry_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1RectangleGeometry_GetRect(this, A) (this)->lpVtbl->GetRect(this, A)
+#define ID2D1RoundedRectangleGeometry_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1RoundedRectangleGeometry_GetRoundedRect(this, A)                          \
+  (this)->lpVtbl->GetRoundedRect(this, A)
+#define ID2D1EllipseGeometry_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1EllipseGeometry_GetEllipse(this, A) (this)->lpVtbl->GetEllipse(this, A)
+#define ID2D1RenderTarget_Release(this) (this)->lpVtbl->Release(this)
+#define ID2D1RenderTarget_GetFactory(this, A) (this)->lpVtbl->GetFactory(this, A)
+#define ID2D1RenderTarget_CreateSolidColorBrush(this, A, B, C)                         \
+  (this)->lpVtbl->CreateSolidColorBrush(this, A, B, C)
+#define ID2D1RenderTarget_DrawLine(this, A, B, C, D, E)                                \
+  (this)->lpVtbl->DrawLine(this, A, B, C, D, E)
+#define ID2D1RenderTarget_DrawRectangle(this, A, B, C, D)                              \
+  (this)->lpVtbl->DrawRectangle(this, A, B, C, D)
+#define ID2D1RenderTarget_FillRectangle(this, A, B)                                    \
+  (this)->lpVtbl->FillRectangle(this, A, B)
+#define ID2D1RenderTarget_DrawRoundedRectangle(this, A, B, C, D)                       \
+  (this)->lpVtbl->DrawRoundedRectangle(this, A, B, C, D)
+#define ID2D1RenderTarget_FillRoundedRectangle(this, A, B)                             \
+  (this)->lpVtbl->FillRoundedRectangle(this, A, B)
+#define ID2D1RenderTarget_DrawEllipse(this, A, B, C, D)                                \
+  (this)->lpVtbl->DrawEllipse(this, A, B, C, D)
+#define ID2D1RenderTarget_FillEllipse(this, A, B)                                      \
+  (this)->lpVtbl->FillEllipse(this, A, B)
+#define ID2D1RenderTarget_DrawGeometry(this, A, B, C, D)                               \
+  (this)->lpVtbl->DrawGeometry(this, A, B, C, D)
+#define ID2D1RenderTarget_FillGeometry(this, A, B, C)                                  \
+  (this)->lpVtbl->FillGeometry(this, A, B, C)
+#define ID2D1RenderTarget_SetTransform(this, A) (this)->lpVtbl->SetTransform(this, A)
+#define ID2D1RenderTarget_GetTransform(this, A) (this)->lpVtbl->GetTransform(this, A)
+#define ID2D1RenderTarget_SetAntialiasMode(this, A)                                    \
+  (this)->lpVtbl->SetAntialiasMode(this, A)
+#define ID2D1RenderTarget_GetAntialiasMode(this) (this)->lpVtbl->GetAntialiasMode(this)
+#define ID2D1RenderTarget_SetTextAntialiasMode(this, A)                                \
+  (this)->lpVtbl->SetTextAntialiasMode(this, A)
+#define ID2D1RenderTarget_GetTextAntialiasMode(this)                                   \
+  (this)->lpVtbl->GetTextAntialiasMode(this)
+#define ID2D1RenderTarget_SetTags(this, A, B) (this)->lpVtbl->SetTags(this, A, B)
+#define ID2D1RenderTarget_GetTags(this, A, B) (this)->lpVtbl->GetTags(this, A, B)
+#define ID2D1RenderTarget_PushAxisAlignedClip(this, A, B)                              \
+  (this)->lpVtbl->PushAxisAlignedClip(this, A, B)
+#define ID2D1RenderTarget_PopAxisAlignedClip(this)                                     \
+  (this)->lpVtbl->PopAxisAlignedClip(this)
+#define ID2D1RenderTarget_Clear(this, A) (this)->lpVtbl->Clear(this, A)
+#define ID2D1RenderTarget_BeginDraw(this) (this)->lpVtbl->BeginDraw(this)
+#define ID2D1RenderTarget_EndDraw(this, A, B) (this)->lpVtbl->EndDraw(this, A, B)
+#define ID2D1RenderTarget_SetDpi(this, A, B) (this)->lpVtbl->SetDpi(this, A, B)
+#define ID2D1RenderTarget_GetDpi(this, A, B) (this)->lpVtbl->GetDpi(this, A, B)
+
+/* ---- objects ------------------------------------------------------------ */
+
+typedef struct {
+  D2dObject base;
+} D2dFactory;
+
+typedef struct {
+  D2dObject base;
+  ID2D1Factory *factory;
+} D2dResource;
+
+typedef struct {
+  D2dResource resource;
+  FLOAT opacity;
+  D2D1_MATRIX_3X2_F transform;
+  D2D1_COLOR_F color;
+} D2dBrush;
+
+typedef struct {
+  D2dResource resource;
+  D2dShape shape;
+  D2D1_ROUNDED_RECT source; /* the creation arguments, returned unchanged */
+  D2D1_ELLIPSE ellipse;
+} D2dGeometry;
+
+enum { D2D_CLIP_DEPTH = 32 };
+
+typedef struct {
+  D2dResource resource;
+  IWICBitmap *bitmap;
+  D2dSurface surface;
+  D2D1_MATRIX_3X2_F transform;
+  D2D1_ANTIALIAS_MODE antialias;
+  D2D1_TEXT_ANTIALIAS_MODE text_antialias;
+  D2D1_TAG tag1, tag2;
+  FLOAT dpi_x, dpi_y;
+  int drawing, clips;
+  HRESULT error;
+  D2dClip clip[D2D_CLIP_DEPTH + 1];
+  int clip_aliased[D2D_CLIP_DEPTH + 1];
+} D2dTarget;
+
+D2D_API void d2d_resource_destroy(void *self) {
+  D2dResource *r = (D2dResource *)self;
+  if (r->factory) {
+    d2d_release(r->factory);
+  }
+}
+
+D2D_API void d2d_resource_init(D2dResource *r, ID2D1Factory *factory) {
+  r->factory = factory;
+  r->base.destroy = d2d_resource_destroy;
+  d2d_add_ref(factory);
+}
+
+D2D_API void d2d_get_factory(void *self, ID2D1Factory **factory) {
+  ID2D1Factory *f = ((D2dResource *)self)->factory;
+  d2d_add_ref(f);
+  *factory = f;
+}
+
+/* Brushes. */
+D2D_API HRESULT d2d_brush_query(ID2D1SolidColorBrush *b, REFIID riid, void **o) {
+  return d2d_query(b, riid, o);
+}
+
+D2D_API ULONG d2d_brush_add_ref(ID2D1SolidColorBrush *b) {
+  return d2d_add_ref(b);
+}
+
+D2D_API ULONG d2d_brush_release(ID2D1SolidColorBrush *b) {
+  return d2d_release(b);
+}
+
+D2D_API void d2d_brush_factory(ID2D1SolidColorBrush *b, ID2D1Factory **f) {
+  d2d_get_factory(b, f);
+}
+
+D2D_API void d2d_brush_set_opacity(ID2D1SolidColorBrush *b, FLOAT opacity) {
+  ((D2dBrush *)b)->opacity = opacity;
+}
+
+D2D_API void d2d_brush_set_transform(ID2D1SolidColorBrush *b,
+                                     const D2D1_MATRIX_3X2_F *m) {
+  ((D2dBrush *)b)->transform = *m;
+}
+
+D2D_API FLOAT d2d_brush_get_opacity(ID2D1SolidColorBrush *b) {
+  return ((D2dBrush *)b)->opacity;
+}
+
+D2D_API void d2d_brush_get_transform(ID2D1SolidColorBrush *b, D2D1_MATRIX_3X2_F *m) {
+  *m = ((D2dBrush *)b)->transform;
+}
+
+D2D_API void d2d_brush_set_color(ID2D1SolidColorBrush *b, const D2D1_COLOR_F *c) {
+  ((D2dBrush *)b)->color = *c;
+}
+
+D2D_API D2D1_COLOR_F *d2d_brush_get_color(ID2D1SolidColorBrush *b, D2D1_COLOR_F *c) {
+  *c = ((D2dBrush *)b)->color;
+  return c;
+}
+
+static const ID2D1SolidColorBrushVtbl d2d_brush_methods = {
+    d2d_brush_query,       d2d_brush_add_ref,       d2d_brush_release,
+    d2d_brush_factory,     d2d_brush_set_opacity,   d2d_brush_set_transform,
+    d2d_brush_get_opacity, d2d_brush_get_transform, d2d_brush_set_color,
+    d2d_brush_get_color};
+static const IID *const d2d_brush_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Brush,
+                                            &IID_ID2D1SolidColorBrush, NULL};
+
+/* Geometries share one implementation; the method tables differ only in the
+ * type of THIS and the final accessor. */
+D2D_API HRESULT d2d_geometry_bounds(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
+                                    D2D1_RECT_F *bounds) {
+  D2dPolygon p = {0};
+  if (!bounds) {
+    return E_INVALIDARG;
+  }
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+    d2d_polygon_free(&p);
+    return E_OUTOFMEMORY;
+  }
+  double l = 1e300, t = 1e300, r = -1e300, b = -1e300;
+  for (int i = 0; i < p.count; i++) {
+    double x = p.xy[2 * i], y = p.xy[2 * i + 1];
+    l = x < l ? x : l;
+    t = y < t ? y : t;
+    r = x > r ? x : r;
+    b = y > b ? y : b;
+  }
+  d2d_polygon_free(&p);
+  bounds->left = (FLOAT)l;
+  bounds->top = (FLOAT)t;
+  bounds->right = (FLOAT)r;
+  bounds->bottom = (FLOAT)b;
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_geometry_fill_contains(ID2D1Geometry *g, D2D1_POINT_2F point,
+                                           const D2D1_MATRIX_3X2_F *m, FLOAT tolerance,
+                                           BOOL *contains) {
+  D2dPolygon p = {0};
+  if (!contains) {
+    return E_INVALIDARG;
+  }
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+    d2d_polygon_free(&p);
+    return E_OUTOFMEMORY;
+  }
+  double tol = tolerance > 0 ? tolerance : D2D1_DEFAULT_FLATTENING_TOLERANCE;
+  *contains = d2d_winding(&p, point.x, point.y) != 0 ||
+              d2d_edge_distance(&p, point.x, point.y) <= tol * tol;
+  d2d_polygon_free(&p);
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_geometry_stroke_contains(ID2D1Geometry *g, D2D1_POINT_2F point,
+                                             FLOAT width, ID2D1StrokeStyle *style,
+                                             const D2D1_MATRIX_3X2_F *m,
+                                             FLOAT tolerance, BOOL *contains) {
+  (void)style;
+  D2dPolygon p = {0};
+  if (!contains) {
+    return E_INVALIDARG;
+  }
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+    d2d_polygon_free(&p);
+    return E_OUTOFMEMORY;
+  }
+  double reach =
+      width / 2 + (tolerance > 0 ? tolerance : D2D1_DEFAULT_FLATTENING_TOLERANCE);
+  *contains = d2d_edge_distance(&p, point.x, point.y) <= reach * reach;
+  d2d_polygon_free(&p);
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_geometry_area(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
+                                  FLOAT tolerance, FLOAT *area) {
+  (void)tolerance;
+  const D2dShape *s = &((D2dGeometry *)g)->shape;
+  const D2D1_MATRIX_3X2_F *t = m ? m : &d2d_identity;
+  if (!area) {
+    return E_INVALIDARG;
+  }
+  double w = s->x1 - s->x0, h = s->y1 - s->y0, value = w * h;
+  if (s->kind == D2D_SHAPE_ELLIPSE) {
+    value = 3.14159265358979323846 * w * h / 4;
+  } else if (s->kind == D2D_SHAPE_ROUNDED && s->rx > 0 && s->ry > 0) {
+    double rx = s->rx > w / 2 ? w / 2 : s->rx, ry = s->ry > h / 2 ? h / 2 : s->ry;
+    value -= (4 - 3.14159265358979323846) * rx * ry;
+  }
+  *area = (FLOAT)fabs(value * ((double)t->_11 * t->_22 - (double)t->_12 * t->_21));
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_geometry_length(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
+                                    FLOAT tolerance, FLOAT *length) {
+  (void)tolerance;
+  D2dPolygon p = {0};
+  if (!length) {
+    return E_INVALIDARG;
+  }
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+    d2d_polygon_free(&p);
+    return E_OUTOFMEMORY;
+  }
+  double total = 0;
+  for (int i = 0; i < p.count; i++) {
+    int j = (i + 1) % p.count;
+    double dx = p.xy[2 * j] - p.xy[2 * i], dy = p.xy[2 * j + 1] - p.xy[2 * i + 1];
+    total += sqrt(dx * dx + dy * dy);
+  }
+  d2d_polygon_free(&p);
+  *length = (FLOAT)total;
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_geometry_query(ID2D1Geometry *g, REFIID riid, void **o) {
+  return d2d_query(g, riid, o);
+}
+
+D2D_API ULONG d2d_geometry_add_ref(ID2D1Geometry *g) {
+  return d2d_add_ref(g);
+}
+
+D2D_API ULONG d2d_geometry_release(ID2D1Geometry *g) {
+  return d2d_release(g);
+}
+
+D2D_API void d2d_geometry_factory(ID2D1Geometry *g, ID2D1Factory **f) {
+  d2d_get_factory(g, f);
+}
+
+D2D_API void d2d_geometry_rect(ID2D1Geometry *g, D2D1_RECT_F *rect) {
+  *rect = ((D2dGeometry *)g)->source.rect;
+}
+
+D2D_API void d2d_geometry_rounded(ID2D1Geometry *g, D2D1_ROUNDED_RECT *rect) {
+  *rect = ((D2dGeometry *)g)->source;
+}
+
+D2D_API void d2d_geometry_ellipse(ID2D1Geometry *g, D2D1_ELLIPSE *ellipse) {
+  *ellipse = ((D2dGeometry *)g)->ellipse;
+}
+
+/* The method tables store the shared functions through their documented
+ * signatures; only the type of THIS differs. */
+#define D2D_GEOMETRY_TABLE(T)                                                          \
+  (HRESULT(*)(T *, REFIID, void **)) d2d_geometry_query,                               \
+      (ULONG(*)(T *))d2d_geometry_add_ref, (ULONG(*)(T *))d2d_geometry_release,        \
+      (void (*)(T *, ID2D1Factory **))d2d_geometry_factory,                            \
+      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, D2D1_RECT_F *))d2d_geometry_bounds,  \
+      (HRESULT(*)(T *, D2D1_POINT_2F, FLOAT, ID2D1StrokeStyle *,                       \
+                  const D2D1_MATRIX_3X2_F *, FLOAT,                                    \
+                  BOOL *))d2d_geometry_stroke_contains,                                \
+      (HRESULT(*)(T *, D2D1_POINT_2F, const D2D1_MATRIX_3X2_F *, FLOAT,                \
+                  BOOL *))d2d_geometry_fill_contains,                                  \
+      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT, FLOAT *))d2d_geometry_area,   \
+      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT, FLOAT *))d2d_geometry_length
+
+static const ID2D1RectangleGeometryVtbl d2d_rectangle_methods = {
+    D2D_GEOMETRY_TABLE(ID2D1RectangleGeometry),
+    (void (*)(ID2D1RectangleGeometry *, D2D1_RECT_F *))d2d_geometry_rect};
+static const ID2D1RoundedRectangleGeometryVtbl d2d_rounded_methods = {
+    D2D_GEOMETRY_TABLE(ID2D1RoundedRectangleGeometry),
+    (void (*)(ID2D1RoundedRectangleGeometry *,
+              D2D1_ROUNDED_RECT *))d2d_geometry_rounded};
+static const ID2D1EllipseGeometryVtbl d2d_ellipse_methods = {
+    D2D_GEOMETRY_TABLE(ID2D1EllipseGeometry),
+    (void (*)(ID2D1EllipseGeometry *, D2D1_ELLIPSE *))d2d_geometry_ellipse};
+static const IID *const d2d_rectangle_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geometry,
+                                                &IID_ID2D1RectangleGeometry, NULL};
+static const IID *const d2d_rounded_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geometry,
+                                              &IID_ID2D1RoundedRectangleGeometry, NULL};
+static const IID *const d2d_ellipse_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geometry,
+                                              &IID_ID2D1EllipseGeometry, NULL};
+
+/* Render targets. */
+D2D_API D2dTarget *d2d_target(ID2D1RenderTarget *t) {
+  return (D2dTarget *)t;
+}
+
+D2D_API D2D1_MATRIX_3X2_F d2d_device_matrix(const D2dTarget *t) {
+  D2D1_MATRIX_3X2_F dpi = {t->dpi_x / 96.0f, 0, 0, t->dpi_y / 96.0f, 0, 0};
+  return d2d_multiply(&t->transform, &dpi);
+}
+
+D2D_API void d2d_premultiply(const D2dBrush *b, double *bgra) {
+  double a = b->color.a * b->opacity;
+  a = a < 0 ? 0 : a > 1 ? 1 : a;
+  bgra[0] = b->color.b * a;
+  bgra[1] = b->color.g * a;
+  bgra[2] = b->color.r * a;
+  bgra[3] = a;
+}
+
+D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
+                       ID2D1Brush *brush, int stroke, double width) {
+  D2dTarget *t = d2d_target(self);
+  if (!t->drawing) {
+    t->error = D2DERR_WRONG_STATE;
+    return;
+  }
+  if (!brush) {
+    return;
+  }
+  D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
+  D2dPolygon p = {0};
+  double color[4];
+  d2d_premultiply((const D2dBrush *)brush, color);
+  if (!d2d_outline(&p, shape, &m, stroke, width, 0) ||
+      !d2d_fill_polygon(&t->surface, &p, color, &t->clip[t->clips],
+                        t->antialias == D2D1_ANTIALIAS_MODE_ALIASED)) {
+    t->error = E_OUTOFMEMORY;
+  }
+  d2d_polygon_free(&p);
+}
+
+D2D_API D2dShape d2d_box(int kind, const D2D1_RECT_F *r, double rx, double ry) {
+  D2dShape s = {kind, r->left, r->top, r->right, r->bottom, rx, ry};
+  return s;
+}
+
+D2D_API D2dShape d2d_oval(const D2D1_ELLIPSE *e) {
+  D2dShape s = {D2D_SHAPE_ELLIPSE,
+                e->point.x - e->radiusX,
+                e->point.y - e->radiusY,
+                e->point.x + e->radiusX,
+                e->point.y + e->radiusY,
+                e->radiusX,
+                e->radiusY};
+  return s;
+}
+
+D2D_API HRESULT d2d_target_query(ID2D1RenderTarget *t, REFIID riid, void **o) {
+  return d2d_query(t, riid, o);
+}
+
+D2D_API ULONG d2d_target_add_ref(ID2D1RenderTarget *t) {
+  return d2d_add_ref(t);
+}
+
+D2D_API ULONG d2d_target_release(ID2D1RenderTarget *t) {
+  return d2d_release(t);
+}
+
+D2D_API void d2d_target_factory(ID2D1RenderTarget *t, ID2D1Factory **f) {
+  d2d_get_factory(t, f);
+}
+
+D2D_API HRESULT d2d_target_brush(ID2D1RenderTarget *self, const D2D1_COLOR_F *color,
+                                 const D2D1_BRUSH_PROPERTIES *properties,
+                                 ID2D1SolidColorBrush **brush) {
+  if (!color || !brush) {
+    return E_INVALIDARG;
+  }
+  D2dBrush *b = (D2dBrush *)d2d_object(sizeof *b, &d2d_brush_methods, d2d_brush_iids);
+  if (!b) {
+    return E_OUTOFMEMORY;
+  }
+  d2d_resource_init(&b->resource, d2d_target(self)->resource.factory);
+  b->color = *color;
+  b->opacity = properties ? properties->opacity : 1.0f;
+  b->transform = properties ? properties->transform : d2d_identity;
+  *brush = (ID2D1SolidColorBrush *)b;
+  return S_OK;
+}
+
+D2D_API void d2d_target_line(ID2D1RenderTarget *t, D2D1_POINT_2F p0, D2D1_POINT_2F p1,
+                             ID2D1Brush *brush, FLOAT width, ID2D1StrokeStyle *style) {
+  (void)style;
+  D2dShape s = {D2D_SHAPE_LINE, p0.x, p0.y, p1.x, p1.y, 0, 0};
+  d2d_paint(t, &s, brush, 1, width);
+}
+
+D2D_API void d2d_target_draw_rect(ID2D1RenderTarget *t, const D2D1_RECT_F *r,
+                                  ID2D1Brush *brush, FLOAT width,
+                                  ID2D1StrokeStyle *style) {
+  (void)style;
+  D2dShape s = d2d_box(D2D_SHAPE_RECT, r, 0, 0);
+  d2d_paint(t, &s, brush, 1, width);
+}
+
+D2D_API void d2d_target_fill_rect(ID2D1RenderTarget *t, const D2D1_RECT_F *r,
+                                  ID2D1Brush *brush) {
+  D2dShape s = d2d_box(D2D_SHAPE_RECT, r, 0, 0);
+  d2d_paint(t, &s, brush, 0, 0);
+}
+
+D2D_API void d2d_target_draw_rounded(ID2D1RenderTarget *t, const D2D1_ROUNDED_RECT *r,
+                                     ID2D1Brush *brush, FLOAT width,
+                                     ID2D1StrokeStyle *style) {
+  (void)style;
+  D2dShape s = d2d_box(D2D_SHAPE_ROUNDED, &r->rect, r->radiusX, r->radiusY);
+  d2d_paint(t, &s, brush, 1, width);
+}
+
+D2D_API void d2d_target_fill_rounded(ID2D1RenderTarget *t, const D2D1_ROUNDED_RECT *r,
+                                     ID2D1Brush *brush) {
+  D2dShape s = d2d_box(D2D_SHAPE_ROUNDED, &r->rect, r->radiusX, r->radiusY);
+  d2d_paint(t, &s, brush, 0, 0);
+}
+
+D2D_API void d2d_target_draw_ellipse(ID2D1RenderTarget *t, const D2D1_ELLIPSE *e,
+                                     ID2D1Brush *brush, FLOAT width,
+                                     ID2D1StrokeStyle *style) {
+  (void)style;
+  D2dShape s = d2d_oval(e);
+  d2d_paint(t, &s, brush, 1, width);
+}
+
+D2D_API void d2d_target_fill_ellipse(ID2D1RenderTarget *t, const D2D1_ELLIPSE *e,
+                                     ID2D1Brush *brush) {
+  D2dShape s = d2d_oval(e);
+  d2d_paint(t, &s, brush, 0, 0);
+}
+
+D2D_API void d2d_target_draw_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
+                                      ID2D1Brush *brush, FLOAT width,
+                                      ID2D1StrokeStyle *style) {
+  (void)style;
+  if (g) {
+    d2d_paint(t, &((D2dGeometry *)g)->shape, brush, 1, width);
+  }
+}
+
+D2D_API void d2d_target_fill_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
+                                      ID2D1Brush *brush, ID2D1Brush *opacity) {
+  if (opacity) {
+    d2d_target(t)->error = E_NOTIMPL;
+    return;
+  }
+  if (g) {
+    d2d_paint(t, &((D2dGeometry *)g)->shape, brush, 0, 0);
+  }
+}
+
+D2D_API void d2d_target_set_transform(ID2D1RenderTarget *t,
+                                      const D2D1_MATRIX_3X2_F *m) {
+  d2d_target(t)->transform = *m;
+}
+
+D2D_API void d2d_target_get_transform(ID2D1RenderTarget *t, D2D1_MATRIX_3X2_F *m) {
+  *m = d2d_target(t)->transform;
+}
+
+D2D_API void d2d_target_set_antialias(ID2D1RenderTarget *t, D2D1_ANTIALIAS_MODE mode) {
+  d2d_target(t)->antialias = mode;
+}
+
+D2D_API D2D1_ANTIALIAS_MODE d2d_target_get_antialias(ID2D1RenderTarget *t) {
+  return d2d_target(t)->antialias;
+}
+
+D2D_API void d2d_target_set_text_antialias(ID2D1RenderTarget *t,
+                                           D2D1_TEXT_ANTIALIAS_MODE mode) {
+  d2d_target(t)->text_antialias = mode;
+}
+
+D2D_API D2D1_TEXT_ANTIALIAS_MODE d2d_target_get_text_antialias(ID2D1RenderTarget *t) {
+  return d2d_target(t)->text_antialias;
+}
+
+D2D_API void d2d_target_set_tags(ID2D1RenderTarget *t, D2D1_TAG a, D2D1_TAG b) {
+  d2d_target(t)->tag1 = a;
+  d2d_target(t)->tag2 = b;
+}
+
+D2D_API void d2d_target_get_tags(ID2D1RenderTarget *t, D2D1_TAG *a, D2D1_TAG *b) {
+  if (a) {
+    *a = d2d_target(t)->tag1;
+  }
+  if (b) {
+    *b = d2d_target(t)->tag2;
+  }
+}
+
+D2D_API void d2d_target_push_clip(ID2D1RenderTarget *self, const D2D1_RECT_F *r,
+                                  D2D1_ANTIALIAS_MODE mode) {
+  D2dTarget *t = d2d_target(self);
+  if (t->clips == D2D_CLIP_DEPTH) {
+    t->error = E_OUTOFMEMORY;
+    return;
+  }
+  D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
+  double l = 1e300, top = 1e300, right = -1e300, bottom = -1e300;
+  for (int corner = 0; corner < 4; corner++) {
+    double x, y;
+    d2d_apply(&m, corner & 1 ? r->right : r->left, corner & 2 ? r->bottom : r->top, &x,
+              &y);
+    l = x < l ? x : l;
+    top = y < top ? y : top;
+    right = x > right ? x : right;
+    bottom = y > bottom ? y : bottom;
+  }
+  if (mode == D2D1_ANTIALIAS_MODE_ALIASED) { /* snap edges to pixel centres */
+    l = floor(l + 0.5);
+    top = floor(top + 0.5);
+    right = floor(right + 0.5);
+    bottom = floor(bottom + 0.5);
+  }
+  D2dClip outer = t->clip[t->clips], c = {l, top, right, bottom};
+  c.x0 = c.x0 > outer.x0 ? c.x0 : outer.x0;
+  c.y0 = c.y0 > outer.y0 ? c.y0 : outer.y0;
+  c.x1 = c.x1 < outer.x1 ? c.x1 : outer.x1;
+  c.y1 = c.y1 < outer.y1 ? c.y1 : outer.y1;
+  c.x1 = c.x1 > c.x0 ? c.x1 : c.x0;
+  c.y1 = c.y1 > c.y0 ? c.y1 : c.y0;
+  t->clip[++t->clips] = c;
+}
+
+D2D_API void d2d_target_pop_clip(ID2D1RenderTarget *self) {
+  D2dTarget *t = d2d_target(self);
+  if (!t->clips) {
+    t->error = D2DERR_WRONG_STATE;
+    return;
+  }
+  t->clips--;
+}
+
+D2D_API void d2d_target_clear(ID2D1RenderTarget *self, const D2D1_COLOR_F *color) {
+  D2dTarget *t = d2d_target(self);
+  if (!t->drawing) {
+    t->error = D2DERR_WRONG_STATE;
+    return;
+  }
+  D2D1_COLOR_F c = color ? *color : (D2D1_COLOR_F){0, 0, 0, 0};
+  double a = c.a < 0 ? 0 : c.a > 1 ? 1 : c.a;
+  double bgra[4] = {c.b * a, c.g * a, c.r * a, a};
+  const D2dClip *clip = &t->clip[t->clips];
+  for (int y = 0; y < t->surface.height; y++) {
+    BYTE *row = t->surface.pixels + (size_t)y * t->surface.stride;
+    for (int x = 0; x < t->surface.width; x++) {
+      double k = d2d_clip_coverage(clip, x, y, 0);
+      for (int i = 0; k > 0 && i < 4; i++) {
+        double v = bgra[i] * 255.0 * k + row[4 * x + i] * (1 - k);
+        row[4 * x + i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
+      }
+    }
+  }
+}
+
+D2D_API void d2d_target_begin(ID2D1RenderTarget *self) {
+  D2dTarget *t = d2d_target(self);
+  if (t->drawing) {
+    t->error = D2DERR_WRONG_STATE;
+  }
+  t->drawing = 1;
+}
+
+D2D_API HRESULT d2d_target_end(ID2D1RenderTarget *self, D2D1_TAG *tag1,
+                               D2D1_TAG *tag2) {
+  D2dTarget *t = d2d_target(self);
+  HRESULT hr = t->drawing ? t->error : D2DERR_WRONG_STATE;
+  if (t->drawing && t->clips) {
+    hr = D2DERR_WRONG_STATE;
+    t->clips = 0;
+  }
+  t->drawing = 0;
+  t->error = S_OK;
+  if (tag1) {
+    *tag1 = FAILED(hr) ? t->tag1 : 0;
+  }
+  if (tag2) {
+    *tag2 = FAILED(hr) ? t->tag2 : 0;
+  }
+  return hr;
+}
+
+D2D_API D2D1_PIXEL_FORMAT *d2d_target_format(ID2D1RenderTarget *t,
+                                             D2D1_PIXEL_FORMAT *f) {
+  (void)t;
+  f->format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  f->alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+  return f;
+}
+
+D2D_API void d2d_target_set_dpi(ID2D1RenderTarget *self, FLOAT x, FLOAT y) {
+  D2dTarget *t = d2d_target(self);
+  if (x == 0 && y == 0) {
+    x = y = 96.0f;
+  }
+  if (x > 0 && y > 0) {
+    t->dpi_x = x;
+    t->dpi_y = y;
+  }
+}
+
+D2D_API void d2d_target_get_dpi(ID2D1RenderTarget *t, FLOAT *x, FLOAT *y) {
+  *x = d2d_target(t)->dpi_x;
+  *y = d2d_target(t)->dpi_y;
+}
+
+D2D_API D2D1_SIZE_F *d2d_target_size(ID2D1RenderTarget *self, D2D1_SIZE_F *size) {
+  D2dTarget *t = d2d_target(self);
+  size->width = t->surface.width * 96.0f / t->dpi_x;
+  size->height = t->surface.height * 96.0f / t->dpi_y;
+  return size;
+}
+
+D2D_API D2D1_SIZE_U *d2d_target_pixel_size(ID2D1RenderTarget *self, D2D1_SIZE_U *size) {
+  D2dTarget *t = d2d_target(self);
+  size->width = (UINT32)t->surface.width;
+  size->height = (UINT32)t->surface.height;
+  return size;
+}
+
+D2D_API void d2d_target_destroy(void *self) {
+  D2dTarget *t = (D2dTarget *)self;
+  if (t->bitmap) {
+    d2d_release(t->bitmap);
+  }
+  d2d_resource_destroy(self);
+}
+
+static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
+                                                         d2d_target_add_ref,
+                                                         d2d_target_release,
+                                                         d2d_target_factory,
+                                                         d2d_target_brush,
+                                                         d2d_target_line,
+                                                         d2d_target_draw_rect,
+                                                         d2d_target_fill_rect,
+                                                         d2d_target_draw_rounded,
+                                                         d2d_target_fill_rounded,
+                                                         d2d_target_draw_ellipse,
+                                                         d2d_target_fill_ellipse,
+                                                         d2d_target_draw_geometry,
+                                                         d2d_target_fill_geometry,
+                                                         d2d_target_set_transform,
+                                                         d2d_target_get_transform,
+                                                         d2d_target_set_antialias,
+                                                         d2d_target_get_antialias,
+                                                         d2d_target_set_text_antialias,
+                                                         d2d_target_get_text_antialias,
+                                                         d2d_target_set_tags,
+                                                         d2d_target_get_tags,
+                                                         d2d_target_push_clip,
+                                                         d2d_target_pop_clip,
+                                                         d2d_target_clear,
+                                                         d2d_target_begin,
+                                                         d2d_target_end,
+                                                         d2d_target_format,
+                                                         d2d_target_set_dpi,
+                                                         d2d_target_get_dpi,
+                                                         d2d_target_size,
+                                                         d2d_target_pixel_size};
+static const IID *const d2d_target_iids[] = {&IID_ID2D1Resource, &IID_ID2D1RenderTarget,
+                                             NULL};
+
+/* Factory. */
+D2D_API HRESULT d2d_factory_query(ID2D1Factory *f, REFIID riid, void **o) {
+  return d2d_query(f, riid, o);
+}
+
+D2D_API ULONG d2d_factory_add_ref(ID2D1Factory *f) {
+  return d2d_add_ref(f);
+}
+
+D2D_API ULONG d2d_factory_release(ID2D1Factory *f) {
+  return d2d_release(f);
+}
+
+D2D_API HRESULT d2d_factory_reload(ID2D1Factory *f) {
+  (void)f;
+  return S_OK;
+}
+
+D2D_API void d2d_factory_dpi(ID2D1Factory *f, FLOAT *x, FLOAT *y) {
+  (void)f;
+  *x = *y = 96.0f;
+}
+
+D2D_API HRESULT d2d_factory_geometry(ID2D1Factory *self, const void *methods,
+                                     const IID *const *iids, D2dShape shape,
+                                     void **geometry) {
+  if (!geometry) {
+    return E_INVALIDARG;
+  }
+  D2dGeometry *g = (D2dGeometry *)d2d_object(sizeof *g, methods, iids);
+  if (!g) {
+    return E_OUTOFMEMORY;
+  }
+  d2d_resource_init(&g->resource, self);
+  g->shape = shape;
+  *geometry = g;
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_factory_rectangle(ID2D1Factory *f, const D2D1_RECT_F *r,
+                                      ID2D1RectangleGeometry **out) {
+  if (!r) {
+    return E_INVALIDARG;
+  }
+  HRESULT hr = d2d_factory_geometry(f, &d2d_rectangle_methods, d2d_rectangle_iids,
+                                    d2d_box(D2D_SHAPE_RECT, r, 0, 0), (void **)out);
+  if (SUCCEEDED(hr)) {
+    ((D2dGeometry *)*out)->source.rect = *r;
+  }
+  return hr;
+}
+
+D2D_API HRESULT d2d_factory_rounded(ID2D1Factory *f, const D2D1_ROUNDED_RECT *r,
+                                    ID2D1RoundedRectangleGeometry **out) {
+  if (!r) {
+    return E_INVALIDARG;
+  }
+  HRESULT hr = d2d_factory_geometry(
+      f, &d2d_rounded_methods, d2d_rounded_iids,
+      d2d_box(D2D_SHAPE_ROUNDED, &r->rect, r->radiusX, r->radiusY), (void **)out);
+  if (SUCCEEDED(hr)) {
+    ((D2dGeometry *)*out)->source = *r;
+  }
+  return hr;
+}
+
+D2D_API HRESULT d2d_factory_ellipse(ID2D1Factory *f, const D2D1_ELLIPSE *e,
+                                    ID2D1EllipseGeometry **out) {
+  if (!e) {
+    return E_INVALIDARG;
+  }
+  HRESULT hr = d2d_factory_geometry(f, &d2d_ellipse_methods, d2d_ellipse_iids,
+                                    d2d_oval(e), (void **)out);
+  if (SUCCEEDED(hr)) {
+    ((D2dGeometry *)*out)->ellipse = *e;
+  }
+  return hr;
+}
+
+D2D_API HRESULT d2d_factory_wic_target(ID2D1Factory *self, IWICBitmap *bitmap,
+                                       const D2D1_RENDER_TARGET_PROPERTIES *p,
+                                       ID2D1RenderTarget **out) {
+  if (!bitmap || !p || !out) {
+    return E_INVALIDARG;
+  }
+  *out = NULL;
+  if (p->type == D2D1_RENDER_TARGET_TYPE_HARDWARE ||
+      (p->pixelFormat.format != DXGI_FORMAT_UNKNOWN &&
+       p->pixelFormat.format != DXGI_FORMAT_B8G8R8A8_UNORM) ||
+      p->pixelFormat.alphaMode == D2D1_ALPHA_MODE_STRAIGHT) {
+    return (HRESULT)0x88982F80; /* D2DERR_UNSUPPORTED_PIXEL_FORMAT */
+  }
+  D2dTarget *t =
+      (D2dTarget *)d2d_object(sizeof *t, &d2d_target_methods, d2d_target_iids);
+  if (!t) {
+    return E_OUTOFMEMORY;
+  }
+  d2d_resource_init(&t->resource, self);
+  t->resource.base.destroy = d2d_target_destroy;
+  D2dWicBitmap *b = (D2dWicBitmap *)bitmap;
+  d2d_add_ref(bitmap);
+  t->bitmap = bitmap;
+  t->surface = (D2dSurface){b->pixels, (int)b->width, (int)b->height, (int)b->stride};
+  t->transform = d2d_identity;
+  t->dpi_x = t->dpi_y = 96.0f;
+  d2d_target_set_dpi((ID2D1RenderTarget *)t, p->dpiX, p->dpiY);
+  t->clip[0] = (D2dClip){0, 0, b->width, b->height};
+  *out = (ID2D1RenderTarget *)t;
+  return S_OK;
+}
+
+static const ID2D1FactoryVtbl d2d_factory_methods = {
+    d2d_factory_query,   d2d_factory_add_ref, d2d_factory_release,
+    d2d_factory_reload,  d2d_factory_dpi,     d2d_factory_rectangle,
+    d2d_factory_rounded, d2d_factory_ellipse, d2d_factory_wic_target};
+static const IID *const d2d_factory_iids[] = {&IID_ID2D1Factory, NULL};
+
+D2D_API HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE type, REFIID riid,
+                                  const D2D1_FACTORY_OPTIONS *options, void **factory) {
+  (void)options;
+  if (!factory) {
+    return E_POINTER;
+  }
+  *factory = NULL;
+  if (type != D2D1_FACTORY_TYPE_SINGLE_THREADED &&
+      type != D2D1_FACTORY_TYPE_MULTI_THREADED) {
+    return E_INVALIDARG;
+  }
+  void *f = d2d_object(sizeof(D2dFactory), &d2d_factory_methods, d2d_factory_iids);
+  if (!f) {
+    return E_OUTOFMEMORY;
+  }
+  HRESULT hr = d2d_query(f, riid, factory);
+  d2d_release(f);
+  return hr;
+}
+
+#endif
