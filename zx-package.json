@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "imageFormat": "ZX01",
   "name": "ziran/direct2d",
   "license": "BSD-3-Clause",
   "description": "C99 Direct2D and DirectWrite: portable rendering into WIC bitmaps, or the system libraries on Windows.",
