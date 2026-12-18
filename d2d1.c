@@ -17,7 +17,5 @@ static Value invertible(Value context, Value args) {
 }
 
 static void zx_module_init(void) {
-  zxv_export("D2D1IsMatrixInvertible", zxv_bind(invertible, zx_null()),
-             "(m: { _11: number, _12: number, _21: number, _22: number, _31: number, "
-             "_32: number }) => boolean");
+  zxv_export("D2D1IsMatrixInvertible", zxv_bind(invertible, zx_null()));
 }
