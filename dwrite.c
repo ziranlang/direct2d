@@ -28,5 +28,8 @@ static Value tab_stop(Value context, Value args) {
 }
 
 static void zx_module_init(void) {
+  zxv_type_source(
+      "export declare const DWriteIncrementalTabStop: (fontSize: number) => "
+      "number;\n");
   zxv_export("DWriteIncrementalTabStop", zxv_bind(tab_stop, zx_null()));
 }
