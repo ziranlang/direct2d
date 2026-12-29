@@ -21,6 +21,9 @@
       "wincodec.h",
       "com.h",
       "wic.h",
+      "bitmap.h",
+      "state.h",
+      "rendering.h",
       "d2d1_portable.h",
       "dwrite_portable.h",
       "system.h"

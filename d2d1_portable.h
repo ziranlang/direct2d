@@ -681,8 +681,48 @@ struct ID2D1DrawingStateBlock {
   const ID2D1DrawingStateBlockVtbl *lpVtbl;
 };
 
+typedef struct {
+  UINT32 x, y;
+} D2D1_POINT_2U;
+
+typedef struct {
+  UINT32 left, top, right, bottom;
+} D2D1_RECT_U;
+
+typedef struct {
+  D2D1_PIXEL_FORMAT pixelFormat;
+  FLOAT dpiX, dpiY;
+} D2D1_BITMAP_PROPERTIES;
+
+typedef enum {
+  D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+  D2D1_BITMAP_INTERPOLATION_MODE_LINEAR
+} D2D1_BITMAP_INTERPOLATION_MODE;
+typedef struct ID2D1Bitmap ID2D1Bitmap;
+
+typedef struct ID2D1BitmapVtbl {
+  D2D_RESOURCE_METHODS(ID2D1Bitmap)
+  D2D1_SIZE_F *(*GetSize)(ID2D1Bitmap *, D2D1_SIZE_F *);
+  D2D1_SIZE_U *(*GetPixelSize)(ID2D1Bitmap *, D2D1_SIZE_U *);
+  D2D1_PIXEL_FORMAT *(*GetPixelFormat)(ID2D1Bitmap *, D2D1_PIXEL_FORMAT *);
+  void (*GetDpi)(ID2D1Bitmap *, FLOAT *, FLOAT *);
+  HRESULT (*CopyFromBitmap)(ID2D1Bitmap *, const D2D1_POINT_2U *, ID2D1Bitmap *,
+                            const D2D1_RECT_U *);
+  HRESULT (*CopyFromMemory)(ID2D1Bitmap *, const D2D1_RECT_U *, const void *, UINT32);
+} ID2D1BitmapVtbl;
+
+struct ID2D1Bitmap {
+  const ID2D1BitmapVtbl *lpVtbl;
+};
+
 typedef struct ID2D1RenderTargetVtbl {
   D2D_RESOURCE_METHODS(ID2D1RenderTarget)
+  HRESULT (*CreateBitmap)(ID2D1RenderTarget *, D2D1_SIZE_U, const void *, UINT32,
+                          const D2D1_BITMAP_PROPERTIES *, ID2D1Bitmap **);
+  HRESULT (*CreateBitmapFromWicBitmap)(ID2D1RenderTarget *, IWICBitmapSource *,
+                                       const D2D1_BITMAP_PROPERTIES *, ID2D1Bitmap **);
+  void (*DrawBitmap)(ID2D1RenderTarget *, ID2D1Bitmap *, const D2D1_RECT_F *, FLOAT,
+                     D2D1_BITMAP_INTERPOLATION_MODE, const D2D1_RECT_F *);
   HRESULT (*CreateSolidColorBrush)(ID2D1RenderTarget *This, const D2D1_COLOR_F *color,
                                    const D2D1_BRUSH_PROPERTIES *properties,
                                    ID2D1SolidColorBrush **brush);
@@ -812,6 +852,38 @@ D2D_API D2D1_SIZE_U ID2D1RenderTarget_GetPixelSize(ID2D1RenderTarget *t) {
   (t)->lpVtbl->SetTextRenderingParams(t, a)
 #define ID2D1DrawingStateBlock_GetTextRenderingParams(t, a)                            \
   (t)->lpVtbl->GetTextRenderingParams(t, a)
+#define ID2D1Bitmap_QueryInterface(t, a, b) (t)->lpVtbl->QueryInterface(t, a, b)
+#define ID2D1Bitmap_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1Bitmap_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1Bitmap_GetFactory(t, a) (t)->lpVtbl->GetFactory(t, a)
+#define ID2D1Bitmap_GetDpi(t, a, b) (t)->lpVtbl->GetDpi(t, a, b)
+#define ID2D1Bitmap_CopyFromBitmap(t, a, b, c) (t)->lpVtbl->CopyFromBitmap(t, a, b, c)
+#define ID2D1Bitmap_CopyFromMemory(t, a, b, c) (t)->lpVtbl->CopyFromMemory(t, a, b, c)
+#define ID2D1RenderTarget_CreateBitmap(t, a, b, c, d, e)                               \
+  (t)->lpVtbl->CreateBitmap(t, a, b, c, d, e)
+#define ID2D1RenderTarget_CreateBitmapFromWicBitmap(t, a, b, c)                        \
+  (t)->lpVtbl->CreateBitmapFromWicBitmap(t, a, b, c)
+#define ID2D1RenderTarget_DrawBitmap(t, a, b, c, d, e)                                 \
+  (t)->lpVtbl->DrawBitmap(t, a, b, c, d, e)
+
+D2D_API D2D1_SIZE_F ID2D1Bitmap_GetSize(ID2D1Bitmap *b) {
+  D2D1_SIZE_F value;
+  b->lpVtbl->GetSize(b, &value);
+  return value;
+}
+
+D2D_API D2D1_SIZE_U ID2D1Bitmap_GetPixelSize(ID2D1Bitmap *b) {
+  D2D1_SIZE_U value;
+  b->lpVtbl->GetPixelSize(b, &value);
+  return value;
+}
+
+D2D_API D2D1_PIXEL_FORMAT ID2D1Bitmap_GetPixelFormat(ID2D1Bitmap *b) {
+  D2D1_PIXEL_FORMAT value;
+  b->lpVtbl->GetPixelFormat(b, &value);
+  return value;
+}
+
 #define ID2D1Factory_Release(this) (this)->lpVtbl->Release(this)
 #define ID2D1Factory_GetDesktopDpi(this, A, B) (this)->lpVtbl->GetDesktopDpi(this, A, B)
 #define ID2D1Factory_CreateRectangleGeometry(this, A, B)                               \
@@ -1180,6 +1252,8 @@ D2D_API D2D1_MATRIX_3X2_F d2d_device_matrix(const D2dTarget *t) {
   D2D1_MATRIX_3X2_F dpi = {t->dpi_x / 96.0f, 0, 0, t->dpi_y / 96.0f, 0, 0};
   return d2d_multiply(&t->state.transform, &dpi);
 }
+
+#include "bitmap.h"
 
 D2D_API void d2d_premultiply(const D2dBrush *b, double *bgra) {
   double a = b->color.a * b->opacity;
@@ -1577,6 +1651,9 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_add_ref,
                                                          d2d_target_release,
                                                          d2d_target_factory,
+                                                         d2d_create_bitmap,
+                                                         d2d_wic_bitmap,
+                                                         d2d_draw_bitmap,
                                                          d2d_target_brush,
                                                          d2d_target_line,
                                                          d2d_target_draw_rect,

@@ -12,6 +12,9 @@
 #include <dwrite.h>
 #include <wincodec.h>
 
+#undef ID2D1Bitmap_GetSize
+#undef ID2D1Bitmap_GetPixelSize
+#undef ID2D1Bitmap_GetPixelFormat
 #undef ID2D1SolidColorBrush_GetColor
 #undef ID2D1RenderTarget_GetPixelFormat
 #undef ID2D1RenderTarget_GetSize
@@ -28,6 +31,9 @@ ZIRAN_D2D_AGGREGATE(ID2D1SolidColorBrush, D2D1_COLOR_F, GetColor)
 ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_PIXEL_FORMAT, GetPixelFormat)
 ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_SIZE_F, GetSize)
 ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_SIZE_U, GetPixelSize)
+ZIRAN_D2D_AGGREGATE(ID2D1Bitmap, D2D1_PIXEL_FORMAT, GetPixelFormat)
+ZIRAN_D2D_AGGREGATE(ID2D1Bitmap, D2D1_SIZE_F, GetSize)
+ZIRAN_D2D_AGGREGATE(ID2D1Bitmap, D2D1_SIZE_U, GetPixelSize)
 #undef ZIRAN_D2D_AGGREGATE
 
 #endif

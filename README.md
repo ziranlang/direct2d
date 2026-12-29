@@ -44,8 +44,11 @@ int main(void) {
 The portable backend draws into WIC memory bitmaps in 32bpp premultiplied BGRA
 with antialiased coverage: solid color brushes, rectangles, rounded rectangles,
 ellipses, lines, rectangle, rounded rectangle and ellipse geometries, transforms,
-axis-aligned clips, DPI and the render target state. DirectWrite covers the
-factory and text formats. Text layout, fonts and glyph rendering are not
+axis-aligned clips, DPI and drawing state blocks. Bitmap resources accept
+premultiplied BGRA8 rows or WIC sources, support rectangular updates and
+bitmap copies, and draw with nearest or linear sampling and opacity. The bitmap
+path tests destination pixel centers and uses the target transform and clip.
+DirectWrite covers the factory, custom rendering parameters and text formats. Text layout, fonts and glyph rendering are not
 implemented yet. Methods return or record failure where Direct2D does; see the
 [coverage suite](https://ziran-lang.org/coverage/direct2d) for what is measured.
 
