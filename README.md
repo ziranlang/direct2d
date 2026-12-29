@@ -44,7 +44,9 @@ int main(void) {
 The portable backend draws into WIC memory bitmaps in 32bpp premultiplied BGRA
 with antialiased coverage: solid color brushes, rectangles, rounded rectangles,
 ellipses, lines, rectangle, rounded rectangle and ellipse geometries, transforms,
-axis-aligned clips, DPI and drawing state blocks. Bitmap resources accept
+axis-aligned clips, DPI and drawing state blocks. Transformed geometries retain
+their immediate source and compose nested matrices before applying stroke
+width. The target transform then acts on both the geometry and its stroke. Bitmap resources accept
 premultiplied BGRA8 rows or WIC sources, support rectangular updates and
 bitmap copies, and draw with nearest or linear sampling and opacity. The bitmap
 path tests destination pixel centers and uses the target transform and clip.

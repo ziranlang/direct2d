@@ -130,6 +130,8 @@ static const IID IID_ID2D1SolidColorBrush = {
     0x2cd906a9, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
 static const IID IID_ID2D1Geometry = {
     0x2cd906a1, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID IID_ID2D1TransformedGeometry = {
+    0x2cd906bb, 0x12e2, 0x11dc, {0x9f, 0xed, 0, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
 static const IID IID_ID2D1RectangleGeometry = {
     0x2cd906a2, 0x12e2, 0x11dc, {0x9f, 0xed, 0x00, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
 static const IID IID_ID2D1RoundedRectangleGeometry = {
@@ -645,6 +647,38 @@ struct ID2D1Geometry {
   const ID2D1GeometryVtbl *lpVtbl;
 };
 
+typedef struct ID2D1TransformedGeometry ID2D1TransformedGeometry;
+
+typedef struct ID2D1TransformedGeometryVtbl {
+  D2D_GEOMETRY_METHODS(ID2D1TransformedGeometry)
+  void (*GetSourceGeometry)(ID2D1TransformedGeometry *, ID2D1Geometry **);
+  void (*GetTransform)(ID2D1TransformedGeometry *, D2D1_MATRIX_3X2_F *);
+} ID2D1TransformedGeometryVtbl;
+
+struct ID2D1TransformedGeometry {
+  const ID2D1TransformedGeometryVtbl *lpVtbl;
+};
+
+#define ID2D1Factory_CreateTransformedGeometry(t, g, m, o)                             \
+  (t)->lpVtbl->CreateTransformedGeometry(t, g, m, o)
+#define ID2D1TransformedGeometry_GetSourceGeometry(t, g)                               \
+  (t)->lpVtbl->GetSourceGeometry(t, g)
+#define ID2D1TransformedGeometry_GetTransform(t, m) (t)->lpVtbl->GetTransform(t, m)
+#define ID2D1TransformedGeometry_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1TransformedGeometry_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1TransformedGeometry_QueryInterface(t, i, o)                               \
+  (t)->lpVtbl->QueryInterface(t, i, o)
+#define ID2D1TransformedGeometry_GetFactory(t, f) (t)->lpVtbl->GetFactory(t, f)
+#define ID2D1TransformedGeometry_GetBounds(t, m, b) (t)->lpVtbl->GetBounds(t, m, b)
+#define ID2D1TransformedGeometry_FillContainsPoint(t, p, m, f, o)                      \
+  (t)->lpVtbl->FillContainsPoint(t, p, m, f, o)
+#define ID2D1TransformedGeometry_StrokeContainsPoint(t, p, w, s, m, f, o)              \
+  (t)->lpVtbl->StrokeContainsPoint(t, p, w, s, m, f, o)
+#define ID2D1TransformedGeometry_ComputeArea(t, m, f, o)                               \
+  (t)->lpVtbl->ComputeArea(t, m, f, o)
+#define ID2D1TransformedGeometry_ComputeLength(t, m, f, o)                             \
+  (t)->lpVtbl->ComputeLength(t, m, f, o)
+
 typedef struct ID2D1RectangleGeometryVtbl {
   D2D_GEOMETRY_METHODS(ID2D1RectangleGeometry)
   void (*GetRect)(ID2D1RectangleGeometry *This, D2D1_RECT_F *rect);
@@ -1099,6 +1133,9 @@ typedef struct ID2D1FactoryVtbl {
                                             ID2D1RoundedRectangleGeometry **geometry);
   HRESULT (*CreateEllipseGeometry)(ID2D1Factory *This, const D2D1_ELLIPSE *ellipse,
                                    ID2D1EllipseGeometry **geometry);
+  HRESULT (*CreateTransformedGeometry)(ID2D1Factory *, ID2D1Geometry *,
+                                       const D2D1_MATRIX_3X2_F *,
+                                       ID2D1TransformedGeometry **);
   HRESULT (*CreateDrawingStateBlock)(ID2D1Factory *,
                                      const D2D1_DRAWING_STATE_DESCRIPTION *,
                                      IDWriteRenderingParams *,
@@ -1300,7 +1337,16 @@ typedef struct {
   D2dShape shape;
   D2D1_ROUNDED_RECT source; /* the creation arguments, returned unchanged */
   D2D1_ELLIPSE ellipse;
+  const D2D1_MATRIX_3X2_F *local;
 } D2dGeometry;
+
+D2D_API D2D1_MATRIX_3X2_F d2d_geometry_matrix(const D2dGeometry *g,
+                                              const D2D1_MATRIX_3X2_F *m) {
+  if (!m) {
+    return g->local ? *g->local : d2d_identity;
+  }
+  return g->local ? d2d_multiply(g->local, m) : *m;
+}
 
 typedef struct D2dLayerFrame D2dLayerFrame;
 
@@ -1399,7 +1445,8 @@ D2D_API HRESULT d2d_geometry_bounds(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m
   if (!bounds) {
     return E_INVALIDARG;
   }
-  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+  D2D1_MATRIX_3X2_F matrix = d2d_geometry_matrix((D2dGeometry *)g, m);
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, &matrix, 0, 0, 1)) {
     d2d_polygon_free(&p);
     return E_OUTOFMEMORY;
   }
@@ -1426,7 +1473,8 @@ D2D_API HRESULT d2d_geometry_fill_contains(ID2D1Geometry *g, D2D1_POINT_2F point
   if (!contains) {
     return E_INVALIDARG;
   }
-  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+  D2D1_MATRIX_3X2_F matrix = d2d_geometry_matrix((D2dGeometry *)g, m);
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, &matrix, 0, 0, 1)) {
     d2d_polygon_free(&p);
     return E_OUTOFMEMORY;
   }
@@ -1446,7 +1494,8 @@ D2D_API HRESULT d2d_geometry_stroke_contains(ID2D1Geometry *g, D2D1_POINT_2F poi
   if (!contains) {
     return E_INVALIDARG;
   }
-  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+  D2D1_MATRIX_3X2_F matrix = d2d_geometry_matrix((D2dGeometry *)g, m);
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, &matrix, 0, 0, 1)) {
     d2d_polygon_free(&p);
     return E_OUTOFMEMORY;
   }
@@ -1461,7 +1510,8 @@ D2D_API HRESULT d2d_geometry_area(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
                                   FLOAT tolerance, FLOAT *area) {
   (void)tolerance;
   const D2dShape *s = &((D2dGeometry *)g)->shape;
-  const D2D1_MATRIX_3X2_F *t = m ? m : &d2d_identity;
+  D2D1_MATRIX_3X2_F matrix = d2d_geometry_matrix((D2dGeometry *)g, m);
+  const D2D1_MATRIX_3X2_F *t = &matrix;
   if (!area) {
     return E_INVALIDARG;
   }
@@ -1483,7 +1533,8 @@ D2D_API HRESULT d2d_geometry_length(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m
   if (!length) {
     return E_INVALIDARG;
   }
-  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, m ? m : &d2d_identity, 0, 0, 1)) {
+  D2D1_MATRIX_3X2_F matrix = d2d_geometry_matrix((D2dGeometry *)g, m);
+  if (!d2d_outline(&p, &((D2dGeometry *)g)->shape, &matrix, 0, 0, 1)) {
     d2d_polygon_free(&p);
     return E_OUTOFMEMORY;
   }
@@ -1557,6 +1608,67 @@ static const IID *const d2d_rounded_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geom
                                               &IID_ID2D1RoundedRectangleGeometry, NULL};
 static const IID *const d2d_ellipse_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geometry,
                                               &IID_ID2D1EllipseGeometry, NULL};
+
+/* Retain the immediate source for COM callers. Cache the combined matrix so
+ * nested views cost one transform per outline regardless of their depth. */
+typedef struct {
+  D2dGeometry geometry;
+  ID2D1Geometry *source;
+  D2D1_MATRIX_3X2_F transform, combined;
+} D2dTransformed;
+
+D2D_API void d2d_transformed_destroy(void *self) {
+  d2d_release(((D2dTransformed *)self)->source);
+  d2d_resource_destroy(self);
+}
+
+D2D_API void d2d_transformed_source(ID2D1TransformedGeometry *self,
+                                    ID2D1Geometry **out) {
+  *out = ((D2dTransformed *)self)->source;
+  d2d_add_ref(*out);
+}
+
+D2D_API void d2d_transformed_matrix(ID2D1TransformedGeometry *self,
+                                    D2D1_MATRIX_3X2_F *out) {
+  *out = ((D2dTransformed *)self)->transform;
+}
+
+static const ID2D1TransformedGeometryVtbl d2d_transformed_methods = {
+    D2D_GEOMETRY_TABLE(ID2D1TransformedGeometry), d2d_transformed_source,
+    d2d_transformed_matrix};
+static const IID *const d2d_transformed_iids[] = {
+    &IID_ID2D1Resource, &IID_ID2D1Geometry, &IID_ID2D1TransformedGeometry, NULL};
+
+D2D_API HRESULT d2d_factory_transformed(ID2D1Factory *f, ID2D1Geometry *source,
+                                        const D2D1_MATRIX_3X2_F *m,
+                                        ID2D1TransformedGeometry **out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (!source || !m) {
+    return E_INVALIDARG;
+  }
+  D2dGeometry *src = (D2dGeometry *)source;
+  if (src->resource.factory != f) {
+    return D2DERR_WRONG_FACTORY;
+  }
+  D2dTransformed *g = (D2dTransformed *)d2d_object(sizeof *g, &d2d_transformed_methods,
+                                                   d2d_transformed_iids);
+  if (!g) {
+    return E_OUTOFMEMORY;
+  }
+  d2d_resource_init(&g->geometry.resource, f);
+  g->geometry.resource.base.destroy = d2d_transformed_destroy;
+  g->source = source;
+  d2d_add_ref(source);
+  g->transform = *m;
+  g->combined = d2d_geometry_matrix(src, m);
+  g->geometry.local = &g->combined;
+  g->geometry.shape = src->shape;
+  *out = (ID2D1TransformedGeometry *)g;
+  return S_OK;
+}
 
 #include "state.h"
 
@@ -1651,8 +1763,79 @@ D2D_API void d2d_fill_opacity_mask(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
   }
 }
 
-D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
-                       ID2D1Brush *brush, int stroke, double width) {
+/* Geometry transforms precede stroking. Offset the transformed contour by
+ * half the pen width, then apply the target transform to the joined edges. */
+D2D_API int d2d_transformed_stroke(D2dPolygon *p, const D2dShape *shape,
+                                   const D2D1_MATRIX_3X2_F *local,
+                                   const D2D1_MATRIX_3X2_F *world, double width) {
+  if (shape->kind == D2D_SHAPE_RECT) {
+    // Pull perpendicular distances back through the two transformed axes.
+    // The inner contour disappears once opposite stroke edges meet.
+    double a = local->_11, b = local->_12, c = local->_21, d = local->_22;
+    double det = fabs(a * d - b * c);
+    if (det == 0) {
+      return 1;
+    }
+    double dx = 0.5 * width * sqrt(c * c + d * d) / det,
+           dy = 0.5 * width * sqrt(a * a + b * b) / det;
+    D2D1_MATRIX_3X2_F m = d2d_multiply(local, world);
+    for (int inner = 0; inner < 2; inner++) {
+      D2dShape box = *shape;
+      box.x0 -= dx;
+      box.x1 += dx;
+      box.y0 -= dy;
+      box.y1 += dy;
+      if (box.x0 >= box.x1 || box.y0 >= box.y1) {
+        break;
+      }
+      if (!d2d_contour(p, &box, &m, inner, 0)) {
+        return 0;
+      }
+      dx = -dx;
+      dy = -dy;
+    }
+    return 1;
+  }
+  D2dPolygon path = {0};
+  int ok = d2d_contour(&path, shape, local, 0, 1);
+  if (!ok) {
+    d2d_polygon_free(&path);
+    return 0;
+  }
+  int n = path.count;
+  for (int side = 0; side < 2 && ok; side++) {
+    for (int k = 0; k < n && ok; k++) {
+      int i = side ? n - 1 - k : k;
+      const double *v = path.xy + 2 * i, *prev = path.xy + 2 * ((i + n - 1) % n),
+                   *next = path.xy + 2 * ((i + 1) % n);
+      double ax = v[0] - prev[0], ay = v[1] - prev[1], bx = next[0] - v[0],
+             by = next[1] - v[1];
+      double a = sqrt(ax * ax + ay * ay), b = sqrt(bx * bx + by * by);
+      if (!a || !b) {
+        continue;
+      }
+      ax /= a;
+      ay /= a;
+      bx /= b;
+      by /= b;
+      double den = 1 + ax * bx + ay * by;
+      if (den <= 0) {
+        continue;
+      }
+      double d = (side ? -0.5 : 0.5) * width / den;
+      ok = d2d_polygon_point(p, world, v[0] + d * (ay + by), v[1] - d * (ax + bx));
+    }
+    if (ok) {
+      ok = d2d_polygon_close(p);
+    }
+  }
+  d2d_polygon_free(&path);
+  return ok;
+}
+
+D2D_API void d2d_paint_local(ID2D1RenderTarget *self, const D2dShape *shape,
+                             const D2D1_MATRIX_3X2_F *local, ID2D1Brush *brush,
+                             int stroke, double width) {
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
     t->error = D2DERR_WRONG_STATE;
@@ -1667,16 +1850,26 @@ D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
   if (!d2d_prepare_paint(&paint, brush, &m)) {
     return;
   }
+  D2D1_MATRIX_3X2_F world = m;
+  if (local) {
+    m = d2d_multiply(local, &world);
+  }
   if (!paint.brush && !stroke && shape->kind == D2D_SHAPE_RECT &&
       d2d_fill_solid_box(t, shape, &m, paint.solid)) {
     return;
   }
-  if (!d2d_outline(&p, shape, &m, stroke, width, 0) ||
-      !d2d_fill_polygon(&t->surface, &p, &paint, &t->clip[t->clips],
-                        t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
+  int ok = local && stroke ? d2d_transformed_stroke(&p, shape, local, &world, width)
+                           : d2d_outline(&p, shape, &m, stroke, width, 0);
+  if (!ok || !d2d_fill_polygon(&t->surface, &p, &paint, &t->clip[t->clips],
+                               t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
     t->error = E_OUTOFMEMORY;
   }
   d2d_polygon_free(&p);
+}
+
+D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
+                       ID2D1Brush *brush, int stroke, double width) {
+  d2d_paint_local(self, shape, NULL, brush, stroke, width);
 }
 
 D2D_API D2dShape d2d_box(int kind, const D2D1_RECT_F *r, double rx, double ry) {
@@ -1781,7 +1974,8 @@ D2D_API void d2d_target_draw_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
                                       ID2D1StrokeStyle *style) {
   (void)style;
   if (g) {
-    d2d_paint(t, &((D2dGeometry *)g)->shape, brush, 1, width);
+    d2d_paint_local(t, &((D2dGeometry *)g)->shape, ((D2dGeometry *)g)->local, brush, 1,
+                    width);
   }
 }
 
@@ -1792,7 +1986,8 @@ D2D_API void d2d_target_fill_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
     return;
   }
   if (g) {
-    d2d_paint(t, &((D2dGeometry *)g)->shape, brush, 0, 0);
+    d2d_paint_local(t, &((D2dGeometry *)g)->shape, ((D2dGeometry *)g)->local, brush, 0,
+                    0);
   }
 }
 
@@ -2272,9 +2467,10 @@ D2D_API HRESULT d2d_factory_wic_target(ID2D1Factory *self, IWICBitmap *bitmap,
 }
 
 static const ID2D1FactoryVtbl d2d_factory_methods = {
-    d2d_factory_query, d2d_factory_add_ref,   d2d_factory_release, d2d_factory_reload,
-    d2d_factory_dpi,   d2d_factory_rectangle, d2d_factory_rounded, d2d_factory_ellipse,
-    d2d_factory_block, d2d_factory_wic_target};
+    d2d_factory_query,   d2d_factory_add_ref,   d2d_factory_release,
+    d2d_factory_reload,  d2d_factory_dpi,       d2d_factory_rectangle,
+    d2d_factory_rounded, d2d_factory_ellipse,   d2d_factory_transformed,
+    d2d_factory_block,   d2d_factory_wic_target};
 static const IID *const d2d_factory_iids[] = {&IID_ID2D1Factory, NULL};
 
 D2D_API HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE type, REFIID riid,

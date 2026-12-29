@@ -136,6 +136,7 @@ D2D_API void d2d_push_layer(ID2D1RenderTarget *self, const D2D1_LAYER_PARAMETERS
     D2dShape shape = {D2D_SHAPE_RECT, 0, 0, mask.width, mask.height, 0, 0};
     if (p->geometricMask) {
       shape = ((D2dGeometry *)p->geometricMask)->shape;
+      matrix = d2d_geometry_matrix((D2dGeometry *)p->geometricMask, &matrix);
     } else {
       matrix = d2d_identity;
     }
