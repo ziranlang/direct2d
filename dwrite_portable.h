@@ -109,7 +109,10 @@ typedef struct IDWriteTextFormatVtbl {
                          IDWriteInlineObject *);
   HRESULT (*GetTrimming)(IDWriteTextFormat *, DWRITE_TRIMMING *,
                          IDWriteInlineObject **);
+  HRESULT (*GetFontCollection)(IDWriteTextFormat *, IDWriteFontCollection **);
 } IDWriteTextFormatVtbl;
+
+#define IDWriteTextFormat_GetFontCollection(t, o) (t)->lpVtbl->GetFontCollection(t, o)
 
 #define IDWriteTextFormat_SetTrimming(t, v, s) (t)->lpVtbl->SetTrimming(t, v, s)
 #define IDWriteTextFormat_GetTrimming(t, v, s) (t)->lpVtbl->GetTrimming(t, v, s)
@@ -170,7 +173,30 @@ typedef struct IDWriteFactoryVtbl {
   HRESULT (*CreateFontFace)(IDWriteFactory *, DWRITE_FONT_FACE_TYPE, UINT32,
                             IDWriteFontFile *const *, UINT32, DWRITE_FONT_SIMULATIONS,
                             IDWriteFontFace **);
+  HRESULT (*RegisterFontFileLoader)(IDWriteFactory *, IDWriteFontFileLoader *);
+  HRESULT (*UnregisterFontFileLoader)(IDWriteFactory *, IDWriteFontFileLoader *);
+  HRESULT (*RegisterFontCollectionLoader)(IDWriteFactory *,
+                                          IDWriteFontCollectionLoader *);
+  HRESULT (*UnregisterFontCollectionLoader)(IDWriteFactory *,
+                                            IDWriteFontCollectionLoader *);
+  HRESULT (*CreateCustomFontFileReference)(IDWriteFactory *, const void *, UINT32,
+                                           IDWriteFontFileLoader *, IDWriteFontFile **);
+  HRESULT (*CreateCustomFontCollection)(IDWriteFactory *, IDWriteFontCollectionLoader *,
+                                        const void *, UINT32, IDWriteFontCollection **);
 } IDWriteFactoryVtbl;
+
+#define IDWriteFactory_RegisterFontFileLoader(self, a)                                 \
+  (self)->lpVtbl->RegisterFontFileLoader(self, a)
+#define IDWriteFactory_UnregisterFontFileLoader(self, a)                               \
+  (self)->lpVtbl->UnregisterFontFileLoader(self, a)
+#define IDWriteFactory_RegisterFontCollectionLoader(self, a)                           \
+  (self)->lpVtbl->RegisterFontCollectionLoader(self, a)
+#define IDWriteFactory_UnregisterFontCollectionLoader(self, a)                         \
+  (self)->lpVtbl->UnregisterFontCollectionLoader(self, a)
+#define IDWriteFactory_CreateCustomFontFileReference(self, a, b, c, d)                 \
+  (self)->lpVtbl->CreateCustomFontFileReference(self, a, b, c, d)
+#define IDWriteFactory_CreateCustomFontCollection(self, a, b, c, d)                    \
+  (self)->lpVtbl->CreateCustomFontCollection(self, a, b, c, d)
 
 #define IDWriteFactory_CreateFontFileReference(self, a, b, c)                          \
   (self)->lpVtbl->CreateFontFileReference(self, a, b, c)
@@ -250,6 +276,7 @@ typedef struct {
   FLOAT spacing, baseline;
   DWRITE_TRIMMING trimming;
   IDWriteInlineObject *sign;
+  IDWriteFontCollection *collection;
 } DwTextFormat;
 
 D2D_API DwTextFormat *dw_format(IDWriteTextFormat *f) {
@@ -260,6 +287,10 @@ D2D_API void dw_format_destroy(void *self) {
   IDWriteInlineObject *sign = ((DwTextFormat *)self)->sign;
   if (sign) {
     IUnknown_Release((IUnknown *)sign);
+  }
+  IDWriteFontCollection *c = ((DwTextFormat *)self)->collection;
+  if (c) {
+    IUnknown_Release((IUnknown *)c);
   }
   free(((DwTextFormat *)self)->family);
   free(((DwTextFormat *)self)->locale);
@@ -441,6 +472,19 @@ D2D_API HRESULT dw_get_trimming(IDWriteTextFormat *self, DWRITE_TRIMMING *trim,
   return S_OK;
 }
 
+D2D_API HRESULT dw_format_collection(IDWriteTextFormat *self,
+                                     IDWriteFontCollection **out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = dw_format(self)->collection;
+  if (!*out) {
+    return E_NOTIMPL;
+  }
+  IUnknown_AddRef((IUnknown *)*out);
+  return S_OK;
+}
+
 static const IDWriteTextFormatVtbl dw_format_methods = {
     dw_format_query,  dw_format_add_ref, dw_format_release, dw_set_alignment,
     dw_set_paragraph, dw_set_wrapping,   dw_set_reading,    dw_set_flow,
@@ -448,7 +492,7 @@ static const IDWriteTextFormatVtbl dw_format_methods = {
     dw_get_wrapping,  dw_get_reading,    dw_get_flow,       dw_get_tab,
     dw_get_spacing,   dw_family_length,  dw_family,         dw_weight,
     dw_style,         dw_stretch,        dw_size,           dw_locale_length,
-    dw_locale,        dw_set_trimming,   dw_get_trimming};
+    dw_locale,        dw_set_trimming,   dw_get_trimming,   dw_format_collection};
 static const IID *const dw_format_iids[] = {&IID_IDWriteTextFormat, NULL};
 
 D2D_API WCHAR *dw_wide_copy(const WCHAR *s) {
@@ -479,7 +523,7 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
                                  DWRITE_FONT_STRETCH stretch, FLOAT size,
                                  const WCHAR *locale, IDWriteTextFormat **out) {
   (void)self;
-  (void)collection;
+
   if (!out) {
     return E_INVALIDARG;
   }
@@ -500,6 +544,10 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
     d2d_release(f);
     return E_OUTOFMEMORY;
   }
+  f->collection = collection;
+  if (collection) {
+    IUnknown_AddRef((IUnknown *)collection);
+  }
   f->weight = weight;
   f->style = style;
   f->stretch = stretch;
@@ -511,10 +559,14 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
 
 #include "typography.h"
 #include "fonts.h"
+#include "collections.h"
 static const IDWriteFactoryVtbl dw_factory_methods = {
-    dw_factory_query,  dw_factory_add_ref,   dw_factory_release, dw_create_format,
-    dw_create_params,  dw_create_typography, dw_create_numbers,  dw_default_params,
-    dw_monitor_params, dw_local_file,        dw_create_face};
+    dw_factory_query,   dw_factory_add_ref,     dw_factory_release,
+    dw_create_format,   dw_create_params,       dw_create_typography,
+    dw_create_numbers,  dw_default_params,      dw_monitor_params,
+    dw_local_file,      dw_create_face,         dw_register_file,
+    dw_unregister_file, dw_register_collection, dw_unregister_collection,
+    dw_custom_file,     dw_custom_collection};
 static const IID *const dw_factory_iids[] = {&IID_IDWriteFactory, NULL};
 
 D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,
@@ -526,10 +578,12 @@ D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,
   if ((unsigned)type > DWRITE_FACTORY_TYPE_ISOLATED) {
     return E_INVALIDARG;
   }
-  void *f = d2d_object(sizeof(D2dObject), &dw_factory_methods, dw_factory_iids);
+  DwFactory *f =
+      (DwFactory *)d2d_object(sizeof(DwFactory), &dw_factory_methods, dw_factory_iids);
   if (!f) {
     return E_OUTOFMEMORY;
   }
+  f->base.destroy = dw_factory_destroy;
   HRESULT hr = d2d_query(f, riid, (void **)factory);
   d2d_release(f);
   return hr;

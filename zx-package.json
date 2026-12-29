@@ -29,6 +29,7 @@
       "state.h",
       "rendering.h",
       "typography.h",
+      "collections.h",
       "fonts.h",
       "d2d1_portable.h",
       "dwrite_portable.h",
