@@ -196,7 +196,10 @@ typedef struct IDWriteFactoryVtbl {
                                     const DWRITE_MATRIX *, DWRITE_RENDERING_MODE,
                                     DWRITE_MEASURING_MODE, FLOAT, FLOAT,
                                     IDWriteGlyphRunAnalysis **);
+  HRESULT (*GetGdiInterop)(IDWriteFactory *, IDWriteGdiInterop **);
 } IDWriteFactoryVtbl;
+
+#define IDWriteFactory_GetGdiInterop(self, a) (self)->lpVtbl->GetGdiInterop(self, a)
 
 #define IDWriteFactory_CreateGlyphRunAnalysis(self, a, b, c, d, e, f, g, h)            \
   (self)->lpVtbl->CreateGlyphRunAnalysis(self, a, b, c, d, e, f, g, h)
@@ -591,15 +594,30 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
 #include "text_renderer.h"
 #include "analysis.h"
 #include "glyphs.h"
-static const IDWriteFactoryVtbl dw_factory_methods = {
-    dw_factory_query,     dw_factory_add_ref,     dw_factory_release,
-    dw_create_format,     dw_create_params,       dw_create_typography,
-    dw_create_numbers,    dw_default_params,      dw_monitor_params,
-    dw_local_file,        dw_create_face,         dw_register_file,
-    dw_unregister_file,   dw_register_collection, dw_unregister_collection,
-    dw_custom_file,       dw_custom_collection,   dw_create_layout,
-    dw_create_gdi_layout, dw_create_ellipsis,     dw_create_analyzer,
-    dw_create_alpha};
+#include "gdi.h"
+static const IDWriteFactoryVtbl dw_factory_methods = {dw_factory_query,
+                                                      dw_factory_add_ref,
+                                                      dw_factory_release,
+                                                      dw_create_format,
+                                                      dw_create_params,
+                                                      dw_create_typography,
+                                                      dw_create_numbers,
+                                                      dw_default_params,
+                                                      dw_monitor_params,
+                                                      dw_local_file,
+                                                      dw_create_face,
+                                                      dw_register_file,
+                                                      dw_unregister_file,
+                                                      dw_register_collection,
+                                                      dw_unregister_collection,
+                                                      dw_custom_file,
+                                                      dw_custom_collection,
+                                                      dw_create_layout,
+                                                      dw_create_gdi_layout,
+                                                      dw_create_ellipsis,
+                                                      dw_create_analyzer,
+                                                      dw_create_alpha,
+                                                      dw_get_gdi};
 static const IID *const dw_factory_iids[] = {&IID_IDWriteFactory, NULL};
 
 D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,
