@@ -708,12 +708,21 @@ typedef struct ID2D1BitmapVtbl {
   void (*GetDpi)(ID2D1Bitmap *, FLOAT *, FLOAT *);
   HRESULT (*CopyFromBitmap)(ID2D1Bitmap *, const D2D1_POINT_2U *, ID2D1Bitmap *,
                             const D2D1_RECT_U *);
+  HRESULT (*CopyFromRenderTarget)(ID2D1Bitmap *, const D2D1_POINT_2U *,
+                                  ID2D1RenderTarget *, const D2D1_RECT_U *);
   HRESULT (*CopyFromMemory)(ID2D1Bitmap *, const D2D1_RECT_U *, const void *, UINT32);
 } ID2D1BitmapVtbl;
 
 struct ID2D1Bitmap {
   const ID2D1BitmapVtbl *lpVtbl;
 };
+
+typedef ID2D1RenderTarget ID2D1BitmapRenderTarget;
+
+typedef enum {
+  D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE = 0,
+  D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_GDI_COMPATIBLE = 1
+} D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS;
 
 typedef struct ID2D1RenderTargetVtbl {
   D2D_RESOURCE_METHODS(ID2D1RenderTarget)
@@ -772,7 +781,29 @@ typedef struct ID2D1RenderTargetVtbl {
   void (*GetDpi)(ID2D1RenderTarget *This, FLOAT *dpiX, FLOAT *dpiY);
   D2D1_SIZE_F *(*GetSize)(ID2D1RenderTarget *This, D2D1_SIZE_F *size);
   D2D1_SIZE_U *(*GetPixelSize)(ID2D1RenderTarget *This, D2D1_SIZE_U *size);
+  HRESULT (*CreateCompatibleRenderTarget)(ID2D1RenderTarget *, const D2D1_SIZE_F *,
+                                          const D2D1_SIZE_U *,
+                                          const D2D1_PIXEL_FORMAT *,
+                                          D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS,
+                                          ID2D1BitmapRenderTarget **);
+  HRESULT (*Flush)(ID2D1RenderTarget *, D2D1_TAG *, D2D1_TAG *);
+  HRESULT (*GetBitmap)(ID2D1BitmapRenderTarget *, ID2D1Bitmap **);
 } ID2D1RenderTargetVtbl;
+
+#define ID2D1Bitmap_CopyFromRenderTarget(t, p, r, s)                                   \
+  (t)->lpVtbl->CopyFromRenderTarget(t, p, r, s)
+#define ID2D1RenderTarget_CreateCompatibleRenderTarget(t, a, b, c, d, e)               \
+  (t)->lpVtbl->CreateCompatibleRenderTarget(t, a, b, c, d, e)
+#define ID2D1RenderTarget_Flush(t, a, b) (t)->lpVtbl->Flush(t, a, b)
+#define ID2D1BitmapRenderTarget_GetBitmap(t, b) (t)->lpVtbl->GetBitmap(t, b)
+#define ID2D1BitmapRenderTarget_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1BitmapRenderTarget_BeginDraw(t) (t)->lpVtbl->BeginDraw(t)
+#define ID2D1BitmapRenderTarget_EndDraw(t, a, b) (t)->lpVtbl->EndDraw(t, a, b)
+#define ID2D1BitmapRenderTarget_Clear(t, a) (t)->lpVtbl->Clear(t, a)
+#define ID2D1BitmapRenderTarget_DrawBitmap(t, a, b, c, d, e)                           \
+  (t)->lpVtbl->DrawBitmap(t, a, b, c, d, e)
+#define ID2D1BitmapRenderTarget_FillRectangle(t, a, b)                                 \
+  (t)->lpVtbl->FillRectangle(t, a, b)
 
 struct ID2D1RenderTarget {
   const ID2D1RenderTargetVtbl *lpVtbl;
@@ -994,6 +1025,7 @@ enum { D2D_CLIP_DEPTH = 32 };
 typedef struct {
   D2dResource resource;
   IWICBitmap *bitmap;
+  ID2D1Bitmap *backing;
   D2dSurface surface;
   D2D1_DRAWING_STATE_DESCRIPTION state;
   IDWriteRenderingParams *params;
@@ -1641,10 +1673,109 @@ D2D_API D2D1_SIZE_U *d2d_target_pixel_size(ID2D1RenderTarget *self, D2D1_SIZE_U 
 D2D_API void d2d_target_destroy(void *self) {
   D2dTarget *t = (D2dTarget *)self;
   d2d_replace_params(&t->params, NULL);
+  if (t->backing) {
+    d2d_release(t->backing);
+  }
   if (t->bitmap) {
     d2d_release(t->bitmap);
   }
   d2d_resource_destroy(self);
+}
+
+static const IID IID_ID2D1BitmapRenderTarget = {
+    0x2cd90695, 0x12e2, 0x11dc, {0x9f, 0xed, 0, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
+static const IID *const d2d_offscreen_iids[] = {
+    &IID_ID2D1Resource, &IID_ID2D1RenderTarget, &IID_ID2D1BitmapRenderTarget, NULL};
+
+D2D_API HRESULT d2d_compatible(ID2D1RenderTarget *self, const D2D1_SIZE_F *dips,
+                               const D2D1_SIZE_U *px, const D2D1_PIXEL_FORMAT *format,
+                               D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS options,
+                               ID2D1BitmapRenderTarget **out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (options != D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE) {
+    return E_NOTIMPL;
+  }
+  D2dTarget *parent = d2d_target(self);
+  D2D1_SIZE_U size = {parent->surface.width, parent->surface.height};
+  D2D1_BITMAP_PROPERTIES props = {
+      {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED},
+      parent->dpi_x,
+      parent->dpi_y};
+  if (format) {
+    props.pixelFormat = *format;
+  }
+  if (px) {
+    size = *px;
+  }
+  if (dips) {
+    if (!(dips->width > 0 && dips->height > 0)) {
+      return E_INVALIDARG;
+    }
+    if (!px) {
+      double w = ceil(dips->width * props.dpiX / 96),
+             h = ceil(dips->height * props.dpiY / 96);
+      if (!(w <= 0x1fffffff && h <= 0x1fffffff)) {
+        return E_INVALIDARG;
+      }
+      size.width = (UINT32)w;
+      size.height = (UINT32)h;
+    }
+    props.dpiX = 96.0f * size.width / dips->width;
+    props.dpiY = 96.0f * size.height / dips->height;
+  }
+  if (size.width > 0x1fffffff) {
+    return E_INVALIDARG;
+  }
+  ID2D1Bitmap *backing = NULL;
+  HRESULT hr = d2d_create_bitmap(self, size, NULL, 0, &props, &backing);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  D2dTarget *t = (D2dTarget *)d2d_object(sizeof *t, self->lpVtbl, d2d_offscreen_iids);
+  if (!t) {
+    d2d_release(backing);
+    return E_OUTOFMEMORY;
+  }
+  d2d_resource_init(&t->resource, parent->resource.factory);
+  t->resource.base.destroy = d2d_target_destroy;
+  t->backing = backing;
+  t->surface = (D2dSurface){((D2dBitmap *)backing)->data, (int)size.width,
+                            (int)size.height, (int)(size.width * 4)};
+  t->state.transform = d2d_identity;
+  t->dpi_x = props.dpiX;
+  t->dpi_y = props.dpiY;
+  t->clip[0] = (D2dClip){0, 0, size.width, size.height};
+  *out = (ID2D1BitmapRenderTarget *)t;
+  return S_OK;
+}
+
+D2D_API HRESULT d2d_get_bitmap(ID2D1BitmapRenderTarget *self, ID2D1Bitmap **out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = d2d_target(self)->backing;
+  if (!*out) {
+    return E_NOINTERFACE;
+  }
+  d2d_add_ref(*out);
+  return S_OK;
+}
+
+// Drawing is synchronous. Report and reset pending errors without ending the session.
+D2D_API HRESULT d2d_flush(ID2D1RenderTarget *self, D2D1_TAG *a, D2D1_TAG *b) {
+  D2dTarget *t = d2d_target(self);
+  HRESULT hr = t->error;
+  t->error = S_OK;
+  if (a) {
+    *a = FAILED(hr) ? t->state.tag1 : 0;
+  }
+  if (b) {
+    *b = FAILED(hr) ? t->state.tag2 : 0;
+  }
+  return hr;
 }
 
 static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
@@ -1685,7 +1816,10 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_set_dpi,
                                                          d2d_target_get_dpi,
                                                          d2d_target_size,
-                                                         d2d_target_pixel_size};
+                                                         d2d_target_pixel_size,
+                                                         d2d_compatible,
+                                                         d2d_flush,
+                                                         d2d_get_bitmap};
 static const IID *const d2d_target_iids[] = {&IID_ID2D1Resource, &IID_ID2D1RenderTarget,
                                              NULL};
 

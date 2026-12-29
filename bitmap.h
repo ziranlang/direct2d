@@ -94,10 +94,31 @@ D2D_API HRESULT d2d_bitmap_copy(ID2D1Bitmap *self, const D2D1_POINT_2U *point,
                            4 * b->size.width);
 }
 
+D2D_API HRESULT d2d_copy_target(ID2D1Bitmap *self, const D2D1_POINT_2U *point,
+                                ID2D1RenderTarget *src, const D2D1_RECT_U *rect) {
+  if (!src) {
+    return E_INVALIDARG;
+  }
+  D2dTarget *t = d2d_target(src);
+  if (t->backing == self) {
+    return E_INVALIDARG;
+  }
+  D2D1_SIZE_U size = {t->surface.width, t->surface.height};
+  D2D1_RECT_U r = rect ? *rect : (D2D1_RECT_U){0, 0, size.width, size.height};
+  D2D1_POINT_2U p = point ? *point : (D2D1_POINT_2U){0, 0};
+  if (!d2d_bitmap_rect(r, size)) {
+    return E_INVALIDARG;
+  }
+  D2D1_RECT_U dest = {p.x, p.y, p.x + (r.right - r.left), p.y + (r.bottom - r.top)};
+  return d2d_bitmap_upload(
+      self, &dest, t->surface.pixels + (size_t)r.top * t->surface.stride + 4 * r.left,
+      t->surface.stride);
+}
+
 static const ID2D1BitmapVtbl d2d_bitmap_methods = {
     d2d_bitmap_query, d2d_bitmap_add_ref, d2d_bitmap_release, d2d_bitmap_factory,
     d2d_bitmap_size,  d2d_bitmap_pixels,  d2d_bitmap_format,  d2d_bitmap_dpi,
-    d2d_bitmap_copy,  d2d_bitmap_upload};
+    d2d_bitmap_copy,  d2d_copy_target,    d2d_bitmap_upload};
 
 D2D_API HRESULT d2d_create_bitmap(ID2D1RenderTarget *t, D2D1_SIZE_U size,
                                   const void *data, UINT32 pitch,
@@ -235,6 +256,10 @@ D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
     t->error = D2DERR_WRONG_STATE;
+    return;
+  }
+  if (bitmap && bitmap == t->backing) {
+    t->error = (HRESULT)0x88990025;
     return;
   }
   if (!bitmap || opacity <= 0) {
