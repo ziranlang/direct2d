@@ -1,0 +1,1104 @@
+/* DirectWrite 1.0 layout. Reuse the portable format prefix and COM ownership
+ * helpers. Keep UTF-16 offsets independent of host wchar_t and font APIs. */
+#ifndef ZIRAN_DWRITE_LAYOUT_H
+#define ZIRAN_DWRITE_LAYOUT_H
+
+typedef enum {
+  DL_FAMILY,
+  DL_LOCALE,
+  DL_WEIGHT,
+  DL_STYLE,
+  DL_STRETCH,
+  DL_SIZE,
+  DL_UNDERLINE,
+  DL_COLLECTION,
+  DL_INLINE,
+  DL_TYPOGRAPHY,
+  DL_STRIKE,
+  DL_EFFECT,
+  DL_COUNT
+} DwProperty;
+
+typedef union {
+  UINT32 number;
+  FLOAT size;
+  WCHAR *name;
+  IUnknown *object;
+} DwValue;
+
+typedef struct DwSpan {
+  UINT32 start;
+  DwValue value;
+  struct DwSpan *next;
+} DwSpan;
+
+typedef struct {
+  DwTextFormat format;
+  WCHAR *text;
+  UINT32 length;
+  FLOAT width, height, scale;
+  DwSpan spans[DL_COUNT];
+} DwLayout;
+
+D2D_API int dl_object(DwProperty k) {
+  return k >= DL_COLLECTION && k != DL_STRIKE;
+}
+
+D2D_API void dl_clear(DwProperty k, DwValue v) {
+  if (k <= DL_LOCALE) {
+    free(v.name);
+  } else if (dl_object(k) && v.object) {
+    IUnknown_Release(v.object);
+  }
+}
+
+D2D_API BOOL dl_retain(DwProperty k, DwValue *v) {
+  if (k <= DL_LOCALE) {
+    v->name = dw_wide_copy(v->name);
+    return v->name != NULL;
+  }
+  if (dl_object(k) && v->object) {
+    IUnknown_AddRef(v->object);
+  }
+  return TRUE;
+}
+
+D2D_API BOOL dl_equal(DwProperty k, DwValue a, DwValue b) {
+  if (k <= DL_LOCALE) {
+    size_t n = d2d_wide_length(a.name);
+    return n == d2d_wide_length(b.name) && !memcmp(a.name, b.name, n * sizeof(WCHAR));
+  }
+  if (dl_object(k)) {
+    return a.object == b.object;
+  }
+  return k == DL_SIZE ? a.size == b.size : a.number == b.number;
+}
+
+D2D_API DwSpan *dl_find(DwSpan *s, UINT32 pos) {
+  while (s->next && s->next->start <= pos) {
+    s = s->next;
+  }
+  return s;
+}
+
+D2D_API DwSpan *dl_split(DwSpan *s, DwProperty k, UINT32 pos) {
+  s = dl_find(s, pos);
+  if (s->start == pos) {
+    return s;
+  }
+  DwSpan *n = malloc(sizeof *n);
+  if (!n) {
+    return NULL;
+  }
+  *n = *s;
+  if (!dl_retain(k, &n->value)) {
+    free(n);
+    return NULL;
+  }
+  n->start = pos;
+  s->next = n;
+  return n;
+}
+
+D2D_API void dl_remove_next(DwSpan *s, DwProperty k) {
+  DwSpan *n = s->next;
+  s->next = n->next;
+  dl_clear(k, n->value);
+  free(n);
+}
+
+D2D_API HRESULT dl_set(IDWriteTextLayout *self, DwProperty k, DwValue v,
+                       DWRITE_TEXT_RANGE r) {
+  if (!r.length || r.startPosition == UINT32_MAX) {
+    return S_OK;
+  }
+  UINT32 end =
+      r.length > UINT32_MAX - r.startPosition ? UINT32_MAX : r.startPosition + r.length;
+  DwSpan *head = &((DwLayout *)self)->spans[k];
+  if (!dl_retain(k, &v)) {
+    return E_OUTOFMEMORY;
+  }
+  DwSpan *s = dl_split(head, k, r.startPosition);
+  if (!s || (end != UINT32_MAX && !dl_split(s, k, end))) {
+    dl_clear(k, v);
+    return E_OUTOFMEMORY;
+  }
+  while (s->next && s->next->start < end) {
+    dl_remove_next(s, k);
+  }
+  dl_clear(k, s->value);
+  s->value = v;
+  for (s = head; s->next;) {
+    if (dl_equal(k, s->value, s->next->value)) {
+      dl_remove_next(s, k);
+    } else {
+      s = s->next;
+    }
+  }
+  return S_OK;
+}
+
+/* Wine reports the common run for font properties, but separate ranges
+ * for decoration and drawing effects. The last run extends beyond the text. */
+D2D_API DwValue dl_get(IDWriteTextLayout *self, DwProperty k, UINT32 pos,
+                       DWRITE_TEXT_RANGE *range) {
+  DwLayout *l = (DwLayout *)self;
+  DwSpan *s = dl_find(&l->spans[k], pos);
+  if (range) {
+    UINT32 start = s->start, end = s->next ? s->next->start : UINT32_MAX;
+    if (k <= DL_SIZE || k == DL_COLLECTION || k == DL_INLINE || k == DL_TYPOGRAPHY) {
+      for (int i = 0; i <= DL_TYPOGRAPHY; i++) {
+        if (i == DL_UNDERLINE) {
+          continue;
+        }
+        DwSpan *a = dl_find(&l->spans[i], pos);
+        if (a->start > start) {
+          start = a->start;
+        }
+        if (a->next && a->next->start < end) {
+          end = a->next->start;
+        }
+      }
+    }
+    *range = (DWRITE_TEXT_RANGE){start, end - start};
+  }
+  return s->value;
+}
+
+#define DL_SCALAR(Name, Type, key, field, valid)                                       \
+  D2D_API HRESULT dl_Set##Name(IDWriteTextLayout *l, Type v, DWRITE_TEXT_RANGE r) {    \
+    if (!(valid))                                                                      \
+      return E_INVALIDARG;                                                             \
+    return dl_set(l, key, (DwValue){.field = v}, r);                                   \
+  }                                                                                    \
+  D2D_API HRESULT dl_Get##Name(IDWriteTextLayout *l, UINT32 pos, Type *v,              \
+                               DWRITE_TEXT_RANGE *r) {                                 \
+    if (!v)                                                                            \
+      return E_POINTER;                                                                \
+    *v = (Type)dl_get(l, key, pos, r).field;                                           \
+    return S_OK;                                                                       \
+  }
+DL_SCALAR(FontWeight, DWRITE_FONT_WEIGHT, DL_WEIGHT, number, v >= 1 && v <= 999)
+DL_SCALAR(FontStyle, DWRITE_FONT_STYLE, DL_STYLE, number, (unsigned)v <= 2)
+DL_SCALAR(FontStretch, DWRITE_FONT_STRETCH, DL_STRETCH, number, v >= 1 && v <= 9)
+DL_SCALAR(FontSize, FLOAT, DL_SIZE, size, v > 0)
+DL_SCALAR(Underline, BOOL, DL_UNDERLINE, number, TRUE)
+DL_SCALAR(Strikethrough, BOOL, DL_STRIKE, number, TRUE)
+#undef DL_SCALAR
+#define DL_OBJECT(Name, Type, key)                                                     \
+  D2D_API HRESULT dl_Set##Name(IDWriteTextLayout *l, Type *v, DWRITE_TEXT_RANGE r) {   \
+    if (key == DL_COLLECTION && !v)                                                    \
+      return E_INVALIDARG;                                                             \
+    return dl_set(l, key, (DwValue){.object = (IUnknown *)v}, r);                      \
+  }                                                                                    \
+  D2D_API HRESULT dl_Get##Name(IDWriteTextLayout *l, UINT32 pos, Type **v,             \
+                               DWRITE_TEXT_RANGE *r) {                                 \
+    if (!v)                                                                            \
+      return E_POINTER;                                                                \
+    IUnknown *o = dl_get(l, key, pos, r).object;                                       \
+    if (o)                                                                             \
+      IUnknown_AddRef(o);                                                              \
+    *v = (Type *)o;                                                                    \
+    return key == DL_COLLECTION && !o ? E_NOTIMPL : S_OK;                              \
+  }
+DL_OBJECT(FontCollection, IDWriteFontCollection, DL_COLLECTION)
+DL_OBJECT(InlineObject, IDWriteInlineObject, DL_INLINE)
+DL_OBJECT(Typography, IDWriteTypography, DL_TYPOGRAPHY)
+DL_OBJECT(DrawingEffect, IUnknown, DL_EFFECT)
+#undef DL_OBJECT
+#define DL_NAME(Name, key)                                                             \
+  D2D_API HRESULT dl_Set##Name(IDWriteTextLayout *l, const WCHAR *v,                   \
+                               DWRITE_TEXT_RANGE r) {                                  \
+    if (!v)                                                                            \
+      return E_INVALIDARG;                                                             \
+    return dl_set(l, key, (DwValue){.name = (WCHAR *)v}, r);                           \
+  }                                                                                    \
+  D2D_API HRESULT dl_Get##Name##Length(IDWriteTextLayout *l, UINT32 pos, UINT32 *v,    \
+                                       DWRITE_TEXT_RANGE *r) {                         \
+    if (!v)                                                                            \
+      return E_POINTER;                                                                \
+    *v = (UINT32)d2d_wide_length(dl_get(l, key, pos, r).name);                         \
+    return S_OK;                                                                       \
+  }                                                                                    \
+  D2D_API HRESULT dl_Get##Name(IDWriteTextLayout *l, UINT32 pos, WCHAR *v,             \
+                               UINT32 count, DWRITE_TEXT_RANGE *r) {                   \
+    return dw_copy_name(dl_get(l, key, pos, r).name, v, count);                        \
+  }
+DL_NAME(FontFamilyName, DL_FAMILY)
+DL_NAME(LocaleName, DL_LOCALE)
+#undef DL_NAME
+
+D2D_API HRESULT dl_SetMaxWidth(IDWriteTextLayout *l, FLOAT w) {
+  if (!(w >= 0)) {
+    return E_INVALIDARG;
+  }
+  ((DwLayout *)l)->width = w;
+  return S_OK;
+}
+
+D2D_API HRESULT dl_SetMaxHeight(IDWriteTextLayout *l, FLOAT h) {
+  if (!(h >= 0)) {
+    return E_INVALIDARG;
+  }
+  ((DwLayout *)l)->height = h;
+  return S_OK;
+}
+
+D2D_API FLOAT dl_GetMaxWidth(IDWriteTextLayout *l) {
+  return ((DwLayout *)l)->width;
+}
+
+D2D_API FLOAT dl_GetMaxHeight(IDWriteTextLayout *l) {
+  return ((DwLayout *)l)->height;
+}
+
+/* A single geometry pass feeds measurements, carets and selections. */
+typedef struct {
+  DWRITE_CLUSTER_METRICS metric;
+  DWRITE_HIT_TEST_METRICS hit;
+  FLOAT em;
+} DwCell;
+
+typedef struct {
+  DWRITE_LINE_METRICS metric;
+  UINT32 first, end;
+  FLOAT top, left, width;
+} DwRow;
+
+typedef struct {
+  DwCell *cells;
+  DwRow *rows;
+  UINT32 count;
+  DWRITE_TEXT_METRICS metrics;
+  FLOAT minimum;
+} DwGeometry;
+
+D2D_API void dl_free_geometry(DwGeometry *g) {
+  free(g->cells);
+  free(g->rows);
+}
+
+/* Without a resolved font face, measure in em units. */
+D2D_API FLOAT dl_advance(UINT32 c, FLOAT em) {
+  if (c == 0xad || c == 0x200b) {
+    return 0;
+  }
+  if (c >= 0x2e80) {
+    return em;
+  }
+  if (c == ' ' || c == 'i' || c == 'l' || c == '.') {
+    return em * .28f;
+  }
+  if (c == 'w' || c == 'm' || c == 'W' || c == 'M') {
+    return em * .85f;
+  }
+  return em * .55f;
+}
+
+D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
+  DwLayout *l = (DwLayout *)self;
+  DwTextFormat *f = &l->format;
+  DWRITE_TEXT_METRICS *m = &g->metrics;
+  *g = (DwGeometry){0};
+  if (l->length == UINT32_MAX) {
+    return E_OUTOFMEMORY;
+  }
+  g->cells = calloc(l->length + 1, sizeof *g->cells);
+  g->rows = calloc(l->length + 1, sizeof *g->rows);
+  if (!g->cells || !g->rows) {
+    dl_free_geometry(g);
+    return E_OUTOFMEMORY;
+  }
+  m->layoutWidth = l->width;
+  m->layoutHeight = l->height;
+  m->maxBidiReorderingDepth = 1;
+  FLOAT word = 0;
+  BOOL rtl = f->reading == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT;
+  for (UINT32 p = 0; p < l->length;) {
+    DwCell *cell = &g->cells[g->count++];
+    DWRITE_CLUSTER_METRICS *c = &cell->metric;
+    UINT32 start = p, ch = l->text[p++];
+    if (ch == '\r' && p < l->length && l->text[p] == '\n') {
+      p++;
+    } else if (ch >= 0xd800 && ch <= 0xdbff && p < l->length && l->text[p] >= 0xdc00 &&
+               l->text[p] <= 0xdfff) {
+      ch = 0x10000 + (ch - 0xd800) * 1024 + l->text[p++] - 0xdc00;
+    }
+    c->isNewline = ch == '\r' || ch == '\n' || ch == 0x2028 || ch == 0x2029;
+    if (!c->isNewline) {
+      while (p < l->length && p - start < UINT16_MAX && l->text[p] >= 0x300 &&
+             l->text[p] <= 0x36f) {
+        p++;
+      }
+    }
+    c->length = (UINT16)(p - start);
+    c->isWhitespace = ch == ' ' || ch == '\t' || ch == 0x3000;
+    c->isSoftHyphen = ch == 0xad;
+    c->isRightToLeft = rtl;
+    c->canWrapLineAfter = c->isWhitespace || c->isNewline || c->isSoftHyphen ||
+                          ch == '-' || ch == 0x200b || ch >= 0x2e80 || p == l->length;
+    cell->em = dl_get(self, DL_SIZE, start, NULL).size;
+    c->width = c->isNewline ? 0 : dl_advance(ch, cell->em);
+    if (l->scale > 0) {
+      c->width = floorf(c->width * l->scale + .5f) / l->scale;
+    }
+    cell->hit = (DWRITE_HIT_TEST_METRICS){
+        start,    c->length, 0,   0,
+        c->width, 0,         rtl, !dl_get(self, DL_INLINE, start, NULL).object,
+        FALSE};
+    if (!c->isWhitespace) {
+      word += c->width;
+    }
+    if (c->canWrapLineAfter) {
+      if (word > g->minimum) {
+        g->minimum = word;
+      }
+      word = 0;
+    }
+  }
+  UINT32 first = 0;
+  for (;;) {
+    DwRow *row = &g->rows[m->lineCount++];
+    DWRITE_LINE_METRICS *line = &row->metric;
+    row->first = first;
+    UINT32 end = first, br = first;
+    FLOAT x = 0;
+    while (end < g->count) {
+      DwCell *cell = &g->cells[end];
+      DWRITE_CLUSTER_METRICS *c = &cell->metric;
+      if (l->text[cell->hit.textPosition] == '\t' && f->tab > 0) {
+        c->width = f->tab - fmodf(x, f->tab);
+      }
+      if (f->wrapping != DWRITE_WORD_WRAPPING_NO_WRAP && end > first &&
+          !c->isWhitespace && !c->isNewline && x + c->width > l->width) {
+        if (br > first) {
+          end = br;
+        }
+        break;
+      }
+      x += c->width;
+      end++;
+      if (c->canWrapLineAfter) {
+        br = end;
+      }
+      if (c->isNewline) {
+        break;
+      }
+    }
+    row->end = end;
+    x = 0;
+    FLOAT em = end == first ? f->size : 0;
+    for (UINT32 i = first; i < end; i++) {
+      DwCell *cell = &g->cells[i];
+      DWRITE_CLUSTER_METRICS *c = &cell->metric;
+      if (cell->em > em) {
+        em = cell->em;
+      }
+      line->length += c->length;
+      x += c->width;
+      if (c->isNewline) {
+        line->newlineLength = c->length;
+      }
+      if (c->isWhitespace || c->isNewline) {
+        line->trailingWhitespaceLength += c->length;
+      } else {
+        row->width = x;
+        line->trailingWhitespaceLength = 0;
+      }
+    }
+    BOOL uniform = f->spacing_method == DWRITE_LINE_SPACING_METHOD_UNIFORM;
+    line->height = uniform ? f->spacing : em * 1.2f;
+    line->baseline = uniform ? f->baseline : em * .95f;
+    row->top = m->height;
+    m->height += line->height;
+    if (row->width > m->width) {
+      m->width = row->width;
+    }
+    if (x > m->widthIncludingTrailingWhitespace) {
+      m->widthIncludingTrailingWhitespace = x;
+    }
+    FLOAT spare = l->width - row->width;
+    row->left =
+        f->alignment == DWRITE_TEXT_ALIGNMENT_CENTER
+            ? spare / 2
+            : ((f->alignment == DWRITE_TEXT_ALIGNMENT_TRAILING) != rtl ? spare : 0);
+    if (m->lineCount == 1 || row->left < m->left) {
+      m->left = row->left;
+    }
+    if (end == g->count && !line->newlineLength) {
+      break;
+    }
+    first = end;
+  }
+  FLOAT spare = l->height - m->height;
+  m->top = f->paragraph == DWRITE_PARAGRAPH_ALIGNMENT_CENTER ? spare / 2
+           : f->paragraph == DWRITE_PARAGRAPH_ALIGNMENT_FAR  ? spare
+                                                             : 0;
+  for (UINT32 j = 0; j < m->lineCount; j++) {
+    DwRow *row = &g->rows[j];
+    row->top += m->top;
+    FLOAT x = row->left + (rtl ? row->width : 0);
+    for (UINT32 i = row->first; i < row->end; i++) {
+      DwCell *cell = &g->cells[i];
+      cell->hit.width = cell->metric.width;
+      cell->hit.left = rtl ? x - cell->hit.width : x;
+      cell->hit.top = row->top;
+      cell->hit.height = row->metric.height;
+      x += rtl ? -cell->hit.width : cell->hit.width;
+    }
+  }
+  return S_OK;
+}
+
+#define DL_MEASURE()                                                                   \
+  DwGeometry g;                                                                        \
+  HRESULT hr = dl_geometry(self, &g);                                                  \
+  if (FAILED(hr))                                                                      \
+  return hr
+
+D2D_API HRESULT dl_GetMetrics(IDWriteTextLayout *self, DWRITE_TEXT_METRICS *out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  DL_MEASURE();
+  *out = g.metrics;
+  dl_free_geometry(&g);
+  return S_OK;
+}
+
+D2D_API HRESULT dl_DetermineMinWidth(IDWriteTextLayout *self, FLOAT *out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  DL_MEASURE();
+  *out = g.minimum;
+  dl_free_geometry(&g);
+  return S_OK;
+}
+
+#define DL_METRICS(Name, Type, array, total)                                           \
+  D2D_API HRESULT dl_Get##Name##Metrics(IDWriteTextLayout *self, Type *out,            \
+                                        UINT32 cap, UINT32 *n) {                       \
+    if (!n || (!out && cap))                                                           \
+      return E_POINTER;                                                                \
+    DL_MEASURE();                                                                      \
+    *n = g.total;                                                                      \
+    for (UINT32 i = 0; i < cap && i < *n; i++)                                         \
+      out[i] = g.array[i].metric;                                                      \
+    dl_free_geometry(&g);                                                              \
+    return cap < *n ? (HRESULT)0x8007007a : S_OK;                                      \
+  }
+DL_METRICS(Line, DWRITE_LINE_METRICS, rows, metrics.lineCount)
+DL_METRICS(Cluster, DWRITE_CLUSTER_METRICS, cells, count)
+#undef DL_METRICS
+
+D2D_API DWRITE_HIT_TEST_METRICS dl_empty_hit(DwLayout *l, DwRow *row) {
+  return (DWRITE_HIT_TEST_METRICS){l->length,         0,    row->left,
+                                   row->top,          0,    row->metric.height,
+                                   l->format.reading, TRUE, FALSE};
+}
+
+D2D_API HRESULT dl_HitTestTextPosition(IDWriteTextLayout *self, UINT32 pos,
+                                       BOOL trailing, FLOAT *x, FLOAT *y,
+                                       DWRITE_HIT_TEST_METRICS *out) {
+  if (!x || !y || !out) {
+    return E_POINTER;
+  }
+  DL_MEASURE();
+  DwRow *last = &g.rows[g.metrics.lineCount - 1];
+  if (last->first == last->end && pos >= ((DwLayout *)self)->length) {
+    *out = dl_empty_hit((DwLayout *)self, last);
+  } else {
+    UINT32 i = 0;
+    while (i + 1 < g.count && g.cells[i + 1].hit.textPosition <= pos) {
+      i++;
+    }
+    *out = g.cells[i].hit;
+    if (pos >= ((DwLayout *)self)->length) {
+      trailing = TRUE;
+    }
+  }
+  *x = out->left + ((!!trailing != !!out->bidiLevel) ? out->width : 0);
+  *y = out->top;
+  dl_free_geometry(&g);
+  return S_OK;
+}
+
+D2D_API HRESULT dl_HitTestPoint(IDWriteTextLayout *self, FLOAT x, FLOAT y,
+                                BOOL *trailing, BOOL *inside,
+                                DWRITE_HIT_TEST_METRICS *out) {
+  if (!trailing || !inside || !out) {
+    return E_POINTER;
+  }
+  DL_MEASURE();
+  UINT32 j = 0;
+  while (j + 1 < g.metrics.lineCount && g.rows[j + 1].top <= y) {
+    j++;
+  }
+  DwRow *row = &g.rows[j];
+  *out = dl_empty_hit((DwLayout *)self, row);
+  FLOAT best = INFINITY;
+  for (UINT32 i = row->first; i < row->end; i++) {
+    DWRITE_HIT_TEST_METRICS h = g.cells[i].hit;
+    FLOAT dist = fabsf(x - h.left - h.width / 2) - h.width / 2;
+    if (dist < best) {
+      best = dist;
+      *out = h;
+    }
+    if (x >= h.left && x < h.left + h.width) {
+      *out = h;
+      break;
+    }
+  }
+  *inside = y >= out->top && y < out->top + out->height && x >= out->left &&
+            x < out->left + out->width;
+  *trailing = out->width > 0 && ((x >= out->left + out->width / 2) != !!out->bidiLevel);
+  dl_free_geometry(&g);
+  return S_OK;
+}
+
+D2D_API HRESULT dl_HitTestTextRange(IDWriteTextLayout *self, UINT32 pos, UINT32 len,
+                                    FLOAT x, FLOAT y, DWRITE_HIT_TEST_METRICS *out,
+                                    UINT32 cap, UINT32 *n) {
+  if (!n || (!out && cap)) {
+    return E_POINTER;
+  }
+  *n = 0;
+  if (!len) {
+    return S_OK;
+  }
+  DL_MEASURE();
+  for (UINT32 j = 0; j < g.metrics.lineCount; j++) {
+    DwRow *row = &g.rows[j];
+    DWRITE_HIT_TEST_METRICS h = {0};
+    for (UINT32 i = row->first; i < row->end; i++) {
+      DWRITE_HIT_TEST_METRICS a = g.cells[i].hit;
+      if (a.textPosition + a.length <= pos || a.textPosition >= (UINT64)pos + len) {
+        continue;
+      }
+      if (!h.length) {
+        h = a;
+      } else {
+        h.length += a.length;
+        h.width += a.width;
+        if (a.left < h.left) {
+          h.left = a.left;
+        }
+      }
+    }
+    if (h.length) {
+      h.left += x;
+      h.top += y;
+      if (*n < cap) {
+        out[*n] = h;
+      }
+      (*n)++;
+    }
+  }
+  dl_free_geometry(&g);
+  return *n > cap ? (HRESULT)0x8007007a : S_OK;
+}
+
+#undef DL_MEASURE
+
+D2D_API HRESULT dl_Draw(IDWriteTextLayout *self, void *ctx,
+                        IDWriteTextRenderer *renderer, FLOAT x, FLOAT y) {
+  (void)self;
+  (void)ctx;
+  (void)renderer;
+  (void)x;
+  (void)y;
+  return E_NOTIMPL;
+}
+
+D2D_API HRESULT dl_GetOverhangMetrics(IDWriteTextLayout *self,
+                                      DWRITE_OVERHANG_METRICS *out) {
+  (void)self;
+  (void)out;
+  return E_NOTIMPL;
+}
+
+D2D_API HRESULT dl_base_QueryInterface(IDWriteTextLayout *self, REFIID a, void **b) {
+  return dw_format_query((IDWriteTextFormat *)self, a, b);
+}
+
+D2D_API ULONG dl_base_AddRef(IDWriteTextLayout *self) {
+  return dw_format_add_ref((IDWriteTextFormat *)self);
+}
+
+D2D_API ULONG dl_base_Release(IDWriteTextLayout *self) {
+  return dw_format_release((IDWriteTextFormat *)self);
+}
+
+D2D_API HRESULT dl_base_SetTextAlignment(IDWriteTextLayout *self,
+                                         DWRITE_TEXT_ALIGNMENT a) {
+  return dw_set_alignment((IDWriteTextFormat *)self, a);
+}
+
+D2D_API HRESULT dl_base_SetParagraphAlignment(IDWriteTextLayout *self,
+                                              DWRITE_PARAGRAPH_ALIGNMENT a) {
+  return dw_set_paragraph((IDWriteTextFormat *)self, a);
+}
+
+D2D_API HRESULT dl_base_SetWordWrapping(IDWriteTextLayout *self,
+                                        DWRITE_WORD_WRAPPING a) {
+  return dw_set_wrapping((IDWriteTextFormat *)self, a);
+}
+
+D2D_API HRESULT dl_base_SetReadingDirection(IDWriteTextLayout *self,
+                                            DWRITE_READING_DIRECTION a) {
+  return dw_set_reading((IDWriteTextFormat *)self, a);
+}
+
+D2D_API HRESULT dl_base_SetFlowDirection(IDWriteTextLayout *self,
+                                         DWRITE_FLOW_DIRECTION a) {
+  return dw_set_flow((IDWriteTextFormat *)self, a);
+}
+
+D2D_API HRESULT dl_base_SetIncrementalTabStop(IDWriteTextLayout *self, FLOAT a) {
+  return dw_set_tab((IDWriteTextFormat *)self, a);
+}
+
+D2D_API HRESULT dl_base_SetLineSpacing(IDWriteTextLayout *self,
+                                       DWRITE_LINE_SPACING_METHOD a, FLOAT b, FLOAT c) {
+  return dw_set_spacing((IDWriteTextFormat *)self, a, b, c);
+}
+
+D2D_API DWRITE_TEXT_ALIGNMENT dl_base_GetTextAlignment(IDWriteTextLayout *self) {
+  return dw_get_alignment((IDWriteTextFormat *)self);
+}
+
+D2D_API DWRITE_PARAGRAPH_ALIGNMENT
+dl_base_GetParagraphAlignment(IDWriteTextLayout *self) {
+  return dw_get_paragraph((IDWriteTextFormat *)self);
+}
+
+D2D_API DWRITE_WORD_WRAPPING dl_base_GetWordWrapping(IDWriteTextLayout *self) {
+  return dw_get_wrapping((IDWriteTextFormat *)self);
+}
+
+D2D_API DWRITE_READING_DIRECTION dl_base_GetReadingDirection(IDWriteTextLayout *self) {
+  return dw_get_reading((IDWriteTextFormat *)self);
+}
+
+D2D_API DWRITE_FLOW_DIRECTION dl_base_GetFlowDirection(IDWriteTextLayout *self) {
+  return dw_get_flow((IDWriteTextFormat *)self);
+}
+
+D2D_API FLOAT dl_base_GetIncrementalTabStop(IDWriteTextLayout *self) {
+  return dw_get_tab((IDWriteTextFormat *)self);
+}
+
+D2D_API HRESULT dl_base_GetLineSpacing(IDWriteTextLayout *self,
+                                       DWRITE_LINE_SPACING_METHOD *a, FLOAT *b,
+                                       FLOAT *c) {
+  return dw_get_spacing((IDWriteTextFormat *)self, a, b, c);
+}
+
+D2D_API UINT32 dl_base_GetFontFamilyNameLength(IDWriteTextLayout *self) {
+  return dw_family_length((IDWriteTextFormat *)self);
+}
+
+D2D_API HRESULT dl_base_GetFontFamilyName(IDWriteTextLayout *self, WCHAR *a, UINT32 b) {
+  return dw_family((IDWriteTextFormat *)self, a, b);
+}
+
+D2D_API DWRITE_FONT_WEIGHT dl_base_GetFontWeight(IDWriteTextLayout *self) {
+  return dw_weight((IDWriteTextFormat *)self);
+}
+
+D2D_API DWRITE_FONT_STYLE dl_base_GetFontStyle(IDWriteTextLayout *self) {
+  return dw_style((IDWriteTextFormat *)self);
+}
+
+D2D_API DWRITE_FONT_STRETCH dl_base_GetFontStretch(IDWriteTextLayout *self) {
+  return dw_stretch((IDWriteTextFormat *)self);
+}
+
+D2D_API FLOAT dl_base_GetFontSize(IDWriteTextLayout *self) {
+  return dw_size((IDWriteTextFormat *)self);
+}
+
+D2D_API UINT32 dl_base_GetLocaleNameLength(IDWriteTextLayout *self) {
+  return dw_locale_length((IDWriteTextFormat *)self);
+}
+
+D2D_API HRESULT dl_base_GetLocaleName(IDWriteTextLayout *self, WCHAR *a, UINT32 b) {
+  return dw_locale((IDWriteTextFormat *)self, a, b);
+}
+
+D2D_API HRESULT dl_base_SetTrimming(IDWriteTextLayout *self, const DWRITE_TRIMMING *a,
+                                    IDWriteInlineObject *b) {
+  return dw_set_trimming((IDWriteTextFormat *)self, a, b);
+}
+
+D2D_API HRESULT dl_base_GetTrimming(IDWriteTextLayout *self, DWRITE_TRIMMING *a,
+                                    IDWriteInlineObject **b) {
+  return dw_get_trimming((IDWriteTextFormat *)self, a, b);
+}
+
+D2D_API HRESULT dl_base_GetFontCollection(IDWriteTextLayout *self,
+                                          IDWriteFontCollection **a) {
+  return dw_format_collection((IDWriteTextFormat *)self, a);
+}
+
+typedef struct IDWriteTextLayoutVtbl {
+  HRESULT (*QueryInterface)(IDWriteTextLayout *, REFIID, void **);
+  ULONG (*AddRef)(IDWriteTextLayout *);
+  ULONG (*Release)(IDWriteTextLayout *);
+  HRESULT (*SetTextAlignment)(IDWriteTextLayout *, DWRITE_TEXT_ALIGNMENT);
+  HRESULT (*SetParagraphAlignment)(IDWriteTextLayout *, DWRITE_PARAGRAPH_ALIGNMENT);
+  HRESULT (*SetWordWrapping)(IDWriteTextLayout *, DWRITE_WORD_WRAPPING);
+  HRESULT (*SetReadingDirection)(IDWriteTextLayout *, DWRITE_READING_DIRECTION);
+  HRESULT (*SetFlowDirection)(IDWriteTextLayout *, DWRITE_FLOW_DIRECTION);
+  HRESULT (*SetIncrementalTabStop)(IDWriteTextLayout *, FLOAT);
+  HRESULT (*SetLineSpacing)(IDWriteTextLayout *, DWRITE_LINE_SPACING_METHOD, FLOAT,
+                            FLOAT);
+  DWRITE_TEXT_ALIGNMENT (*GetTextAlignment)(IDWriteTextLayout *);
+  DWRITE_PARAGRAPH_ALIGNMENT (*GetParagraphAlignment)(IDWriteTextLayout *);
+  DWRITE_WORD_WRAPPING (*GetWordWrapping)(IDWriteTextLayout *);
+  DWRITE_READING_DIRECTION (*GetReadingDirection)(IDWriteTextLayout *);
+  DWRITE_FLOW_DIRECTION (*GetFlowDirection)(IDWriteTextLayout *);
+  FLOAT (*GetIncrementalTabStop)(IDWriteTextLayout *);
+  HRESULT (*GetLineSpacing)(IDWriteTextLayout *, DWRITE_LINE_SPACING_METHOD *, FLOAT *,
+                            FLOAT *);
+  UINT32 (*GetFontFamilyNameLength)(IDWriteTextLayout *);
+  HRESULT (*GetFontFamilyName)(IDWriteTextLayout *, WCHAR *, UINT32);
+  DWRITE_FONT_WEIGHT (*GetFontWeight)(IDWriteTextLayout *);
+  DWRITE_FONT_STYLE (*GetFontStyle)(IDWriteTextLayout *);
+  DWRITE_FONT_STRETCH (*GetFontStretch)(IDWriteTextLayout *);
+  FLOAT (*GetFontSize)(IDWriteTextLayout *);
+  UINT32 (*GetLocaleNameLength)(IDWriteTextLayout *);
+  HRESULT (*GetLocaleName)(IDWriteTextLayout *, WCHAR *, UINT32);
+  HRESULT (*SetTrimming)(IDWriteTextLayout *, const DWRITE_TRIMMING *,
+                         IDWriteInlineObject *);
+  HRESULT (*GetTrimming)(IDWriteTextLayout *, DWRITE_TRIMMING *,
+                         IDWriteInlineObject **);
+  HRESULT (*GetFontCollection)(IDWriteTextLayout *, IDWriteFontCollection **);
+  HRESULT (*SetMaxWidth)(IDWriteTextLayout *, FLOAT);
+  HRESULT (*SetMaxHeight)(IDWriteTextLayout *, FLOAT);
+  HRESULT (*SetFontCollection)(IDWriteTextLayout *, IDWriteFontCollection *,
+                               DWRITE_TEXT_RANGE);
+  HRESULT (*SetFontFamilyName)(IDWriteTextLayout *, const WCHAR *, DWRITE_TEXT_RANGE);
+  HRESULT (*SetFontWeight)(IDWriteTextLayout *, DWRITE_FONT_WEIGHT, DWRITE_TEXT_RANGE);
+  HRESULT (*SetFontStyle)(IDWriteTextLayout *, DWRITE_FONT_STYLE, DWRITE_TEXT_RANGE);
+  HRESULT (*SetFontStretch)(IDWriteTextLayout *, DWRITE_FONT_STRETCH,
+                            DWRITE_TEXT_RANGE);
+  HRESULT (*SetFontSize)(IDWriteTextLayout *, FLOAT, DWRITE_TEXT_RANGE);
+  HRESULT (*SetUnderline)(IDWriteTextLayout *, BOOL, DWRITE_TEXT_RANGE);
+  HRESULT (*SetStrikethrough)(IDWriteTextLayout *, BOOL, DWRITE_TEXT_RANGE);
+  HRESULT (*SetDrawingEffect)(IDWriteTextLayout *, IUnknown *, DWRITE_TEXT_RANGE);
+  HRESULT (*SetInlineObject)(IDWriteTextLayout *, IDWriteInlineObject *,
+                             DWRITE_TEXT_RANGE);
+  HRESULT (*SetTypography)(IDWriteTextLayout *, IDWriteTypography *, DWRITE_TEXT_RANGE);
+  HRESULT (*SetLocaleName)(IDWriteTextLayout *, const WCHAR *, DWRITE_TEXT_RANGE);
+  FLOAT (*GetMaxWidth)(IDWriteTextLayout *);
+  FLOAT (*GetMaxHeight)(IDWriteTextLayout *);
+  HRESULT (*IDWriteTextLayout_GetFontCollection)(IDWriteTextLayout *, UINT32,
+                                                 IDWriteFontCollection **,
+                                                 DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetFontFamilyNameLength)(IDWriteTextLayout *, UINT32,
+                                                       UINT32 *, DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetFontFamilyName)(IDWriteTextLayout *, UINT32, WCHAR *,
+                                                 UINT32, DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetFontWeight)(IDWriteTextLayout *, UINT32,
+                                             DWRITE_FONT_WEIGHT *, DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetFontStyle)(IDWriteTextLayout *, UINT32,
+                                            DWRITE_FONT_STYLE *, DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetFontStretch)(IDWriteTextLayout *, UINT32,
+                                              DWRITE_FONT_STRETCH *,
+                                              DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetFontSize)(IDWriteTextLayout *, UINT32, FLOAT *,
+                                           DWRITE_TEXT_RANGE *);
+  HRESULT (*GetUnderline)(IDWriteTextLayout *, UINT32, BOOL *, DWRITE_TEXT_RANGE *);
+  HRESULT (*GetStrikethrough)(IDWriteTextLayout *, UINT32, BOOL *, DWRITE_TEXT_RANGE *);
+  HRESULT (*GetDrawingEffect)(IDWriteTextLayout *, UINT32, IUnknown **,
+                              DWRITE_TEXT_RANGE *);
+  HRESULT (*GetInlineObject)(IDWriteTextLayout *, UINT32, IDWriteInlineObject **,
+                             DWRITE_TEXT_RANGE *);
+  HRESULT (*GetTypography)(IDWriteTextLayout *, UINT32, IDWriteTypography **,
+                           DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetLocaleNameLength)(IDWriteTextLayout *, UINT32,
+                                                   UINT32 *, DWRITE_TEXT_RANGE *);
+  HRESULT (*IDWriteTextLayout_GetLocaleName)(IDWriteTextLayout *, UINT32, WCHAR *,
+                                             UINT32, DWRITE_TEXT_RANGE *);
+  HRESULT (*Draw)(IDWriteTextLayout *, void *, IDWriteTextRenderer *, FLOAT, FLOAT);
+  HRESULT (*GetLineMetrics)(IDWriteTextLayout *, DWRITE_LINE_METRICS *, UINT32,
+                            UINT32 *);
+  HRESULT (*GetMetrics)(IDWriteTextLayout *, DWRITE_TEXT_METRICS *);
+  HRESULT (*GetOverhangMetrics)(IDWriteTextLayout *, DWRITE_OVERHANG_METRICS *);
+  HRESULT (*GetClusterMetrics)(IDWriteTextLayout *, DWRITE_CLUSTER_METRICS *, UINT32,
+                               UINT32 *);
+  HRESULT (*DetermineMinWidth)(IDWriteTextLayout *, FLOAT *);
+  HRESULT (*HitTestPoint)(IDWriteTextLayout *, FLOAT, FLOAT, BOOL *, BOOL *,
+                          DWRITE_HIT_TEST_METRICS *);
+  HRESULT (*HitTestTextPosition)(IDWriteTextLayout *, UINT32, BOOL, FLOAT *, FLOAT *,
+                                 DWRITE_HIT_TEST_METRICS *);
+  HRESULT (*HitTestTextRange)(IDWriteTextLayout *, UINT32, UINT32, FLOAT, FLOAT,
+                              DWRITE_HIT_TEST_METRICS *, UINT32, UINT32 *);
+} IDWriteTextLayoutVtbl;
+
+static const IDWriteTextLayoutVtbl dl_methods = {dl_base_QueryInterface,
+                                                 dl_base_AddRef,
+                                                 dl_base_Release,
+                                                 dl_base_SetTextAlignment,
+                                                 dl_base_SetParagraphAlignment,
+                                                 dl_base_SetWordWrapping,
+                                                 dl_base_SetReadingDirection,
+                                                 dl_base_SetFlowDirection,
+                                                 dl_base_SetIncrementalTabStop,
+                                                 dl_base_SetLineSpacing,
+                                                 dl_base_GetTextAlignment,
+                                                 dl_base_GetParagraphAlignment,
+                                                 dl_base_GetWordWrapping,
+                                                 dl_base_GetReadingDirection,
+                                                 dl_base_GetFlowDirection,
+                                                 dl_base_GetIncrementalTabStop,
+                                                 dl_base_GetLineSpacing,
+                                                 dl_base_GetFontFamilyNameLength,
+                                                 dl_base_GetFontFamilyName,
+                                                 dl_base_GetFontWeight,
+                                                 dl_base_GetFontStyle,
+                                                 dl_base_GetFontStretch,
+                                                 dl_base_GetFontSize,
+                                                 dl_base_GetLocaleNameLength,
+                                                 dl_base_GetLocaleName,
+                                                 dl_base_SetTrimming,
+                                                 dl_base_GetTrimming,
+                                                 dl_base_GetFontCollection,
+                                                 dl_SetMaxWidth,
+                                                 dl_SetMaxHeight,
+                                                 dl_SetFontCollection,
+                                                 dl_SetFontFamilyName,
+                                                 dl_SetFontWeight,
+                                                 dl_SetFontStyle,
+                                                 dl_SetFontStretch,
+                                                 dl_SetFontSize,
+                                                 dl_SetUnderline,
+                                                 dl_SetStrikethrough,
+                                                 dl_SetDrawingEffect,
+                                                 dl_SetInlineObject,
+                                                 dl_SetTypography,
+                                                 dl_SetLocaleName,
+                                                 dl_GetMaxWidth,
+                                                 dl_GetMaxHeight,
+                                                 dl_GetFontCollection,
+                                                 dl_GetFontFamilyNameLength,
+                                                 dl_GetFontFamilyName,
+                                                 dl_GetFontWeight,
+                                                 dl_GetFontStyle,
+                                                 dl_GetFontStretch,
+                                                 dl_GetFontSize,
+                                                 dl_GetUnderline,
+                                                 dl_GetStrikethrough,
+                                                 dl_GetDrawingEffect,
+                                                 dl_GetInlineObject,
+                                                 dl_GetTypography,
+                                                 dl_GetLocaleNameLength,
+                                                 dl_GetLocaleName,
+                                                 dl_Draw,
+                                                 dl_GetLineMetrics,
+                                                 dl_GetMetrics,
+                                                 dl_GetOverhangMetrics,
+                                                 dl_GetClusterMetrics,
+                                                 dl_DetermineMinWidth,
+                                                 dl_HitTestPoint,
+                                                 dl_HitTestTextPosition,
+                                                 dl_HitTestTextRange};
+#define IDWriteTextLayout_QueryInterface(self, a, b)                                   \
+  (self)->lpVtbl->QueryInterface(self, a, b)
+#define IDWriteTextLayout_AddRef(self) (self)->lpVtbl->AddRef(self)
+#define IDWriteTextLayout_Release(self) (self)->lpVtbl->Release(self)
+#define IDWriteTextLayout_SetTextAlignment(self, a)                                    \
+  (self)->lpVtbl->SetTextAlignment(self, a)
+#define IDWriteTextLayout_SetParagraphAlignment(self, a)                               \
+  (self)->lpVtbl->SetParagraphAlignment(self, a)
+#define IDWriteTextLayout_SetWordWrapping(self, a)                                     \
+  (self)->lpVtbl->SetWordWrapping(self, a)
+#define IDWriteTextLayout_SetReadingDirection(self, a)                                 \
+  (self)->lpVtbl->SetReadingDirection(self, a)
+#define IDWriteTextLayout_SetFlowDirection(self, a)                                    \
+  (self)->lpVtbl->SetFlowDirection(self, a)
+#define IDWriteTextLayout_SetIncrementalTabStop(self, a)                               \
+  (self)->lpVtbl->SetIncrementalTabStop(self, a)
+#define IDWriteTextLayout_SetLineSpacing(self, a, b, c)                                \
+  (self)->lpVtbl->SetLineSpacing(self, a, b, c)
+#define IDWriteTextLayout_GetTextAlignment(self) (self)->lpVtbl->GetTextAlignment(self)
+#define IDWriteTextLayout_GetParagraphAlignment(self)                                  \
+  (self)->lpVtbl->GetParagraphAlignment(self)
+#define IDWriteTextLayout_GetWordWrapping(self) (self)->lpVtbl->GetWordWrapping(self)
+#define IDWriteTextLayout_GetReadingDirection(self)                                    \
+  (self)->lpVtbl->GetReadingDirection(self)
+#define IDWriteTextLayout_GetFlowDirection(self) (self)->lpVtbl->GetFlowDirection(self)
+#define IDWriteTextLayout_GetIncrementalTabStop(self)                                  \
+  (self)->lpVtbl->GetIncrementalTabStop(self)
+#define IDWriteTextLayout_GetLineSpacing(self, a, b, c)                                \
+  (self)->lpVtbl->GetLineSpacing(self, a, b, c)
+#define IDWriteTextLayout_SetTrimming(self, a, b)                                      \
+  (self)->lpVtbl->SetTrimming(self, a, b)
+#define IDWriteTextLayout_GetTrimming(self, a, b)                                      \
+  (self)->lpVtbl->GetTrimming(self, a, b)
+#define IDWriteTextLayout_SetMaxWidth(self, a) (self)->lpVtbl->SetMaxWidth(self, a)
+#define IDWriteTextLayout_SetMaxHeight(self, a) (self)->lpVtbl->SetMaxHeight(self, a)
+#define IDWriteTextLayout_SetFontCollection(self, a, b)                                \
+  (self)->lpVtbl->SetFontCollection(self, a, b)
+#define IDWriteTextLayout_SetFontFamilyName(self, a, b)                                \
+  (self)->lpVtbl->SetFontFamilyName(self, a, b)
+#define IDWriteTextLayout_SetFontWeight(self, a, b)                                    \
+  (self)->lpVtbl->SetFontWeight(self, a, b)
+#define IDWriteTextLayout_SetFontStyle(self, a, b)                                     \
+  (self)->lpVtbl->SetFontStyle(self, a, b)
+#define IDWriteTextLayout_SetFontStretch(self, a, b)                                   \
+  (self)->lpVtbl->SetFontStretch(self, a, b)
+#define IDWriteTextLayout_SetFontSize(self, a, b)                                      \
+  (self)->lpVtbl->SetFontSize(self, a, b)
+#define IDWriteTextLayout_SetUnderline(self, a, b)                                     \
+  (self)->lpVtbl->SetUnderline(self, a, b)
+#define IDWriteTextLayout_SetStrikethrough(self, a, b)                                 \
+  (self)->lpVtbl->SetStrikethrough(self, a, b)
+#define IDWriteTextLayout_SetDrawingEffect(self, a, b)                                 \
+  (self)->lpVtbl->SetDrawingEffect(self, a, b)
+#define IDWriteTextLayout_SetInlineObject(self, a, b)                                  \
+  (self)->lpVtbl->SetInlineObject(self, a, b)
+#define IDWriteTextLayout_SetTypography(self, a, b)                                    \
+  (self)->lpVtbl->SetTypography(self, a, b)
+#define IDWriteTextLayout_SetLocaleName(self, a, b)                                    \
+  (self)->lpVtbl->SetLocaleName(self, a, b)
+#define IDWriteTextLayout_GetMaxWidth(self) (self)->lpVtbl->GetMaxWidth(self)
+#define IDWriteTextLayout_GetMaxHeight(self) (self)->lpVtbl->GetMaxHeight(self)
+#define IDWriteTextLayout_GetFontCollection(self, a, b, c)                             \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontCollection(self, a, b, c)
+#define IDWriteTextLayout_GetFontFamilyNameLength(self, a, b, c)                       \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontFamilyNameLength(self, a, b, c)
+#define IDWriteTextLayout_GetFontFamilyName(self, a, b, c, d)                          \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontFamilyName(self, a, b, c, d)
+#define IDWriteTextLayout_GetFontWeight(self, a, b, c)                                 \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontWeight(self, a, b, c)
+#define IDWriteTextLayout_GetFontStyle(self, a, b, c)                                  \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontStyle(self, a, b, c)
+#define IDWriteTextLayout_GetFontStretch(self, a, b, c)                                \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontStretch(self, a, b, c)
+#define IDWriteTextLayout_GetFontSize(self, a, b, c)                                   \
+  (self)->lpVtbl->IDWriteTextLayout_GetFontSize(self, a, b, c)
+#define IDWriteTextLayout_GetUnderline(self, a, b, c)                                  \
+  (self)->lpVtbl->GetUnderline(self, a, b, c)
+#define IDWriteTextLayout_GetStrikethrough(self, a, b, c)                              \
+  (self)->lpVtbl->GetStrikethrough(self, a, b, c)
+#define IDWriteTextLayout_GetDrawingEffect(self, a, b, c)                              \
+  (self)->lpVtbl->GetDrawingEffect(self, a, b, c)
+#define IDWriteTextLayout_GetInlineObject(self, a, b, c)                               \
+  (self)->lpVtbl->GetInlineObject(self, a, b, c)
+#define IDWriteTextLayout_GetTypography(self, a, b, c)                                 \
+  (self)->lpVtbl->GetTypography(self, a, b, c)
+#define IDWriteTextLayout_GetLocaleNameLength(self, a, b, c)                           \
+  (self)->lpVtbl->IDWriteTextLayout_GetLocaleNameLength(self, a, b, c)
+#define IDWriteTextLayout_GetLocaleName(self, a, b, c, d)                              \
+  (self)->lpVtbl->IDWriteTextLayout_GetLocaleName(self, a, b, c, d)
+#define IDWriteTextLayout_Draw(self, a, b, c, d) (self)->lpVtbl->Draw(self, a, b, c, d)
+#define IDWriteTextLayout_GetLineMetrics(self, a, b, c)                                \
+  (self)->lpVtbl->GetLineMetrics(self, a, b, c)
+#define IDWriteTextLayout_GetMetrics(self, a) (self)->lpVtbl->GetMetrics(self, a)
+#define IDWriteTextLayout_GetOverhangMetrics(self, a)                                  \
+  (self)->lpVtbl->GetOverhangMetrics(self, a)
+#define IDWriteTextLayout_GetClusterMetrics(self, a, b, c)                             \
+  (self)->lpVtbl->GetClusterMetrics(self, a, b, c)
+#define IDWriteTextLayout_DetermineMinWidth(self, a)                                   \
+  (self)->lpVtbl->DetermineMinWidth(self, a)
+#define IDWriteTextLayout_HitTestPoint(self, a, b, c, d, e)                            \
+  (self)->lpVtbl->HitTestPoint(self, a, b, c, d, e)
+#define IDWriteTextLayout_HitTestTextPosition(self, a, b, c, d, e)                     \
+  (self)->lpVtbl->HitTestTextPosition(self, a, b, c, d, e)
+#define IDWriteTextLayout_HitTestTextRange(self, a, b, c, d, e, f, g)                  \
+  (self)->lpVtbl->HitTestTextRange(self, a, b, c, d, e, f, g)
+
+D2D_API void dl_destroy(void *self) {
+  DwLayout *l = self;
+  for (int k = 0; k < DL_COUNT; k++) {
+    DwSpan *s = &l->spans[k];
+    while (s->next) {
+      dl_remove_next(s, k);
+    }
+    dl_clear(k, s->value);
+  }
+  free(l->text);
+  dw_format_destroy(self);
+}
+
+D2D_API HRESULT dw_create_layout(IDWriteFactory *factory, const WCHAR *text,
+                                 UINT32 length, IDWriteTextFormat *format, FLOAT width,
+                                 FLOAT height, IDWriteTextLayout **out) {
+  (void)factory;
+  static const IID *const ids[] = {&IID_IDWriteTextLayout, &IID_IDWriteTextFormat,
+                                   NULL};
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (!format || (!text && length) || !(width >= 0) || !(height >= 0)) {
+    return E_INVALIDARG;
+  }
+  DwLayout *l = d2d_object(sizeof *l, &dl_methods, ids);
+  if (!l) {
+    return E_OUTOFMEMORY;
+  }
+  DwTextFormat *f = &l->format;
+  D2dObject base = f->base;
+  *f = *dw_format(format);
+  f->base = base;
+  f->base.destroy = dl_destroy;
+  if (f->sign) {
+    IUnknown_AddRef((IUnknown *)f->sign);
+  }
+  if (f->collection) {
+    IUnknown_AddRef((IUnknown *)f->collection);
+  }
+  f->family = dw_wide_copy(f->family);
+  f->locale = dw_wide_copy(f->locale);
+  l->text = calloc(length ? length : 1, sizeof(WCHAR));
+  if (!l->text || !f->family || !f->locale) {
+    d2d_release(l);
+    return E_OUTOFMEMORY;
+  }
+  if (length) {
+    memcpy(l->text, text, (size_t)length * sizeof(WCHAR));
+  }
+  l->length = length;
+  l->width = width;
+  l->height = height;
+  l->spans[DL_FAMILY].value.name = dw_wide_copy(f->family);
+  l->spans[DL_LOCALE].value.name = dw_wide_copy(f->locale);
+  if (!l->spans[DL_FAMILY].value.name || !l->spans[DL_LOCALE].value.name) {
+    d2d_release(l);
+    return E_OUTOFMEMORY;
+  }
+  l->spans[DL_WEIGHT].value.number = f->weight;
+  l->spans[DL_STYLE].value.number = f->style;
+  l->spans[DL_STRETCH].value.number = f->stretch;
+  l->spans[DL_SIZE].value.size = f->size;
+  l->spans[DL_COLLECTION].value.object = (IUnknown *)f->collection;
+  if (f->collection) {
+    IUnknown_AddRef((IUnknown *)f->collection);
+  }
+  *out = (IDWriteTextLayout *)l;
+  return S_OK;
+}
+
+D2D_API HRESULT dw_create_gdi_layout(IDWriteFactory *factory, const WCHAR *text,
+                                     UINT32 length, IDWriteTextFormat *format,
+                                     FLOAT width, FLOAT height, FLOAT ppdip,
+                                     const DWRITE_MATRIX *transform, BOOL natural,
+                                     IDWriteTextLayout **out) {
+  if (!(ppdip > 0)) {
+    if (out) {
+      *out = NULL;
+    }
+    return E_INVALIDARG;
+  }
+  HRESULT hr = dw_create_layout(factory, text, length, format, width, height, out);
+  if (SUCCEEDED(hr)) {
+    FLOAT scale = transform ? hypotf(transform->m11, transform->m12) : 1;
+    ((DwLayout *)*out)->scale = natural ? 0 : ppdip * scale;
+  }
+  return hr;
+}
+#endif
