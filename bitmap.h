@@ -261,6 +261,32 @@ D2D_API void d2d_bitmap_sample(const D2dBitmap *b, double x, double y,
   }
 }
 
+/* Both filters sample the texel exactly for an integer translation at 1:1.
+ * Blend premultiplied bytes in pairs, keeping each product within 16 bits. */
+D2D_API UINT32 d2d_over_pair(UINT32 source, UINT32 pair, UINT32 inverse) {
+  UINT32 p = (pair & 0x00ff00ffu) * inverse + 0x00800080u;
+  UINT32 weighted = ((p + ((p >> 8) & 0x00ff00ffu)) >> 8) & 0x00ff00ffu;
+  UINT32 sum = (source & 0x00ff00ffu) + weighted;
+  // Expand a carry into a saturated byte for additive PBGRA colors.
+  UINT32 carry = sum & 0x01000100u;
+  return (sum | (carry - (carry >> 8))) & 0x00ff00ffu;
+}
+
+D2D_API void d2d_bitmap_row(BYTE *dst, const BYTE *src, int count) {
+  for (int i = 0; i < count; i++, dst += 4, src += 4) {
+    unsigned inverse = 255 - src[3];
+    if (!inverse) {
+      memcpy(dst, src, 4);
+      continue;
+    }
+    UINT32 d, s;
+    memcpy(&d, dst, 4);
+    memcpy(&s, src, 4);
+    d = d2d_over_pair(s, d, inverse) | (d2d_over_pair(s >> 8, d >> 8, inverse) << 8);
+    memcpy(dst, &d, 4);
+  }
+}
+
 D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
                              const D2D1_RECT_F *dest, FLOAT opacity,
                              D2D1_BITMAP_INTERPOLATION_MODE mode,
@@ -306,6 +332,26 @@ D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
   int y0 = (int)floor(fmax(top, clip->y0)), y1 = (int)ceil(fmin(bottom, clip->y1));
   double sx = (src.right - src.left) / (dst.right - dst.left),
          sy = (src.bottom - src.top) / (dst.bottom - dst.top);
+  if (x0 >= x1 || y0 >= y1) {
+    return;
+  }
+  if (opacity == 1 && m._11 == 1 && m._22 == 1 && !m._12 && !m._21 &&
+      b->props.dpiX == 96 && b->props.dpiY == 96 && sx == 1 && sy == 1 &&
+      clip->x0 <= x0 && clip->y0 <= y0 && clip->x1 >= x1 && clip->y1 >= y1 &&
+      floor(l) == l && floor(top) == top && floor(r) == r && floor(bottom) == bottom) {
+    double u = src.left + ((double)x0 + m._31 - dst.left),
+           v = src.top + ((double)y0 + m._32 - dst.top);
+    if (u >= 0 && v >= 0 && u == floor(u) && v == floor(v) &&
+        u + (x1 - x0) <= b->size.width && v + (y1 - y0) <= b->size.height) {
+      for (int y = y0; y < y1; y++) {
+        const BYTE *from =
+            b->data + 4 * (((UINT32)v + (y - y0)) * b->size.width + (UINT32)u);
+        d2d_bitmap_row(t->surface.pixels + (size_t)y * t->surface.stride + 4 * x0, from,
+                       x1 - x0);
+      }
+      return;
+    }
+  }
   for (int y = y0; y < y1; y++) {
     BYTE *row = t->surface.pixels + (size_t)y * t->surface.stride;
     for (int x = x0; x < x1; x++) {
