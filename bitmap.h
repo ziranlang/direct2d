@@ -11,6 +11,7 @@ typedef struct {
   D2D1_BITMAP_PROPERTIES props;
   D2D1_SIZE_U size;
   BYTE *data;
+  ID2D1Bitmap *owner;
 } D2dBitmap;
 
 D2D_API HRESULT d2d_bitmap_query(ID2D1Bitmap *b, REFIID iid, void **out) {
@@ -30,7 +31,12 @@ D2D_API void d2d_bitmap_factory(ID2D1Bitmap *b, ID2D1Factory **out) {
 }
 
 D2D_API void d2d_bitmap_destroy(void *b) {
-  free(((D2dBitmap *)b)->data);
+  D2dBitmap *bitmap = (D2dBitmap *)b;
+  if (bitmap->owner) {
+    d2d_release(bitmap->owner);
+  } else {
+    free(bitmap->data);
+  }
   d2d_resource_destroy(b);
 }
 
@@ -79,7 +85,7 @@ D2D_API HRESULT d2d_bitmap_upload(ID2D1Bitmap *self, const D2D1_RECT_U *rect,
 
 D2D_API HRESULT d2d_bitmap_copy(ID2D1Bitmap *self, const D2D1_POINT_2U *point,
                                 ID2D1Bitmap *src, const D2D1_RECT_U *rect) {
-  if (!src || src == self) {
+  if (!src || ((D2dBitmap *)src)->data == ((D2dBitmap *)self)->data) {
     return E_INVALIDARG;
   }
   D2dBitmap *b = (D2dBitmap *)src, *dest = (D2dBitmap *)self;
@@ -100,7 +106,7 @@ D2D_API HRESULT d2d_copy_target(ID2D1Bitmap *self, const D2D1_POINT_2U *point,
     return E_INVALIDARG;
   }
   D2dTarget *t = d2d_target(src);
-  if (t->backing == self) {
+  if (t->backing && ((D2dBitmap *)t->backing)->data == ((D2dBitmap *)self)->data) {
     return E_INVALIDARG;
   }
   D2D1_SIZE_U size = {t->surface.width, t->surface.height};
@@ -287,16 +293,66 @@ D2D_API void d2d_bitmap_row(BYTE *dst, const BYTE *src, int count) {
   }
 }
 
-D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
-                             const D2D1_RECT_F *dest, FLOAT opacity,
-                             D2D1_BITMAP_INTERPOLATION_MODE mode,
-                             const D2D1_RECT_F *source) {
+D2D_API HRESULT d2d_shared_bitmap(ID2D1RenderTarget *self, REFIID iid, void *data,
+                                  const D2D1_BITMAP_PROPERTIES *props,
+                                  ID2D1Bitmap **out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (!d2d_guid_equal(iid, &IID_ID2D1Bitmap)) {
+    return E_NOTIMPL;
+  }
+  D2dBitmap *src = (D2dBitmap *)data;
+  if (!src) {
+    return E_INVALIDARG;
+  }
+  if (src->resource.factory != d2d_target(self)->resource.factory) {
+    return D2DERR_WRONG_FACTORY;
+  }
+  D2D1_BITMAP_PROPERTIES p = src->props;
+  if (props) {
+    if ((props->pixelFormat.format &&
+         props->pixelFormat.format != p.pixelFormat.format) ||
+        (props->pixelFormat.alphaMode &&
+         props->pixelFormat.alphaMode != p.pixelFormat.alphaMode)) {
+      return WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT;
+    }
+    if (props->dpiX || props->dpiY) {
+      if (!(props->dpiX > 0 && props->dpiY > 0)) {
+        return E_INVALIDARG;
+      }
+      p.dpiX = props->dpiX;
+      p.dpiY = props->dpiY;
+    }
+  }
+  D2dBitmap *b =
+      (D2dBitmap *)d2d_object(sizeof *b, &d2d_bitmap_methods, d2d_bitmap_iids);
+  if (!b) {
+    return E_OUTOFMEMORY;
+  }
+  d2d_resource_init(&b->resource, src->resource.factory);
+  b->resource.base.destroy = d2d_bitmap_destroy;
+  b->owner = src->owner ? src->owner : (ID2D1Bitmap *)src;
+  d2d_add_ref(b->owner);
+  b->size = src->size;
+  b->props = p;
+  b->data = src->data;
+  *out = (ID2D1Bitmap *)b;
+  return S_OK;
+}
+
+D2D_API void d2d_bitmap_paint(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
+                              const D2D1_RECT_F *dest, FLOAT opacity,
+                              D2D1_BITMAP_INTERPOLATION_MODE mode,
+                              const D2D1_RECT_F *source, const D2dPaint *mask) {
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
     t->error = D2DERR_WRONG_STATE;
     return;
   }
-  if (bitmap && bitmap == t->backing) {
+  if (bitmap && t->backing &&
+      ((D2dBitmap *)bitmap)->data == ((D2dBitmap *)t->backing)->data) {
     t->error = (HRESULT)0x88990025;
     return;
   }
@@ -335,7 +391,7 @@ D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
   if (x0 >= x1 || y0 >= y1) {
     return;
   }
-  if (opacity == 1 && m._11 == 1 && m._22 == 1 && !m._12 && !m._21 &&
+  if (!mask && opacity == 1 && m._11 == 1 && m._22 == 1 && !m._12 && !m._21 &&
       b->props.dpiX == 96 && b->props.dpiY == 96 && sx == 1 && sy == 1 &&
       clip->x0 <= x0 && clip->y0 <= y0 && clip->x1 >= x1 && clip->y1 >= y1 &&
       floor(l) == l && floor(top) == top && floor(r) == r && floor(bottom) == bottom) {
@@ -368,6 +424,15 @@ D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
       BYTE color[4];
       d2d_bitmap_sample(b, u, v, mode, D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
                         color);
+      if (mask) {
+        double sample[4];
+        if (mask->brush) {
+          d2d_sample_brush(mask, x, y, sample);
+        }
+        d2d_blend(row + 4 * x, mask->brush ? sample : mask->solid,
+                  color[3] / 255.0 * d2d_clip_coverage(clip, x, y, 0));
+        continue;
+      }
       // Quantize premultiplied source channels before source-over blending.
       double weight = fmin(opacity, 1) * d2d_clip_coverage(clip, x, y, 0);
       int inverse = 255 - (int)(color[3] * weight + 0.5);
@@ -378,5 +443,12 @@ D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
       }
     }
   }
+}
+
+D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
+                             const D2D1_RECT_F *dest, FLOAT opacity,
+                             D2D1_BITMAP_INTERPOLATION_MODE mode,
+                             const D2D1_RECT_F *source) {
+  d2d_bitmap_paint(self, bitmap, dest, opacity, mode, source, NULL);
 }
 #endif

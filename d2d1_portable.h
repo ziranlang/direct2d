@@ -116,6 +116,9 @@ typedef struct {
 } D2D1_BRUSH_PROPERTIES;
 
 #define D2DERR_WRONG_STATE ((HRESULT)0x88990001)
+#define D2DERR_WRONG_FACTORY ((HRESULT)0x88990012)
+#define D2DERR_LAYER_ALREADY_IN_USE ((HRESULT)0x88990013)
+#define D2DERR_PUSH_POP_UNBALANCED ((HRESULT)0x88990016)
 #define D2DERR_NOT_INITIALIZED ((HRESULT)0x88990002)
 #define D2D1_DEFAULT_FLATTENING_TOLERANCE (0.25f)
 
@@ -927,6 +930,54 @@ typedef enum {
   D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_GDI_COMPATIBLE = 1
 } D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS;
 
+typedef enum {
+  D2D1_LAYER_OPTIONS_NONE = 0,
+  D2D1_LAYER_OPTIONS_INITIALIZE_FOR_CLEARTYPE = 1
+} D2D1_LAYER_OPTIONS;
+
+typedef struct {
+  D2D1_RECT_F contentBounds;
+  ID2D1Geometry *geometricMask;
+  D2D1_ANTIALIAS_MODE maskAntialiasMode;
+  D2D1_MATRIX_3X2_F maskTransform;
+  FLOAT opacity;
+  ID2D1Brush *opacityBrush;
+  D2D1_LAYER_OPTIONS layerOptions;
+} D2D1_LAYER_PARAMETERS;
+
+typedef enum {
+  D2D1_OPACITY_MASK_CONTENT_GRAPHICS,
+  D2D1_OPACITY_MASK_CONTENT_TEXT_NATURAL,
+  D2D1_OPACITY_MASK_CONTENT_TEXT_GDI_COMPATIBLE
+} D2D1_OPACITY_MASK_CONTENT;
+typedef struct ID2D1Layer ID2D1Layer;
+
+typedef struct ID2D1LayerVtbl {
+  D2D_RESOURCE_METHODS(ID2D1Layer) D2D1_SIZE_F *(*GetSize)(ID2D1Layer *, D2D1_SIZE_F *);
+} ID2D1LayerVtbl;
+
+struct ID2D1Layer {
+  const ID2D1LayerVtbl *lpVtbl;
+};
+
+D2D_API D2D1_SIZE_F ID2D1Layer_GetSize(ID2D1Layer *l) {
+  D2D1_SIZE_F out;
+  l->lpVtbl->GetSize(l, &out);
+  return out;
+}
+
+#define ID2D1Layer_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1Layer_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1Layer_GetFactory(t, f) (t)->lpVtbl->GetFactory(t, f)
+#define ID2D1Layer_QueryInterface(t, id, o) (t)->lpVtbl->QueryInterface(t, id, o)
+#define ID2D1RenderTarget_CreateSharedBitmap(t, id, b, p, o)                           \
+  (t)->lpVtbl->CreateSharedBitmap(t, id, b, p, o)
+#define ID2D1RenderTarget_FillOpacityMask(t, b, p, c, d, s)                            \
+  (t)->lpVtbl->FillOpacityMask(t, b, p, c, d, s)
+#define ID2D1RenderTarget_CreateLayer(t, s, o) (t)->lpVtbl->CreateLayer(t, s, o)
+#define ID2D1RenderTarget_PushLayer(t, p, l) (t)->lpVtbl->PushLayer(t, p, l)
+#define ID2D1RenderTarget_PopLayer(t) (t)->lpVtbl->PopLayer(t)
+
 typedef struct ID2D1RenderTargetVtbl {
   D2D_RESOURCE_METHODS(ID2D1RenderTarget)
   HRESULT (*CreateBitmap)(ID2D1RenderTarget *, D2D1_SIZE_U, const void *, UINT32,
@@ -949,6 +1000,14 @@ typedef struct ID2D1RenderTargetVtbl {
                                        const D2D1_BRUSH_PROPERTIES *,
                                        ID2D1GradientStopCollection *,
                                        ID2D1RadialGradientBrush **);
+  HRESULT (*CreateSharedBitmap)(ID2D1RenderTarget *, REFIID, void *,
+                                const D2D1_BITMAP_PROPERTIES *, ID2D1Bitmap **);
+  void (*FillOpacityMask)(ID2D1RenderTarget *, ID2D1Bitmap *, ID2D1Brush *,
+                          D2D1_OPACITY_MASK_CONTENT, const D2D1_RECT_F *,
+                          const D2D1_RECT_F *);
+  HRESULT (*CreateLayer)(ID2D1RenderTarget *, const D2D1_SIZE_F *, ID2D1Layer **);
+  void (*PushLayer)(ID2D1RenderTarget *, const D2D1_LAYER_PARAMETERS *, ID2D1Layer *);
+  void (*PopLayer)(ID2D1RenderTarget *);
   HRESULT (*CreateBitmapBrush)(ID2D1RenderTarget *, ID2D1Bitmap *,
                                const D2D1_BITMAP_BRUSH_PROPERTIES *,
                                const D2D1_BRUSH_PROPERTIES *, ID2D1BitmapBrush **);
@@ -1243,6 +1302,8 @@ typedef struct {
   D2D1_ELLIPSE ellipse;
 } D2dGeometry;
 
+typedef struct D2dLayerFrame D2dLayerFrame;
+
 enum { D2D_CLIP_DEPTH = 32 };
 
 typedef struct {
@@ -1255,6 +1316,7 @@ typedef struct {
   FLOAT dpi_x, dpi_y;
   int drawing, clips;
   HRESULT error;
+  D2dLayerFrame *layers;
   D2dClip clip[D2D_CLIP_DEPTH + 1];
   int clip_aliased[D2D_CLIP_DEPTH + 1];
 } D2dTarget;
@@ -1557,6 +1619,38 @@ D2D_API int d2d_fill_solid_box(D2dTarget *t, const D2dShape *s,
   return 1;
 }
 
+D2D_API int d2d_prepare_paint(D2dPaint *paint, ID2D1Brush *brush,
+                              const D2D1_MATRIX_3X2_F *m) {
+  D2dBrush *base = (D2dBrush *)brush;
+  if (base->kind == D2D_BRUSH_SOLID) {
+    d2d_premultiply(base, paint->solid);
+    return 1;
+  }
+  paint->brush = brush;
+  paint->inverse = d2d_multiply(&base->transform, m);
+  return D2D1InvertMatrix(&paint->inverse);
+}
+
+D2D_API void d2d_fill_opacity_mask(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
+                                   ID2D1Brush *brush, D2D1_OPACITY_MASK_CONTENT content,
+                                   const D2D1_RECT_F *dest, const D2D1_RECT_F *source) {
+  D2dTarget *t = d2d_target(self);
+  if (t->state.antialiasMode != D2D1_ANTIALIAS_MODE_ALIASED) {
+    t->error = (HRESULT)0x8899000c;
+    return;
+  }
+  if (content != D2D1_OPACITY_MASK_CONTENT_GRAPHICS) {
+    t->error = E_NOTIMPL;
+    return;
+  }
+  D2dPaint paint = {0};
+  D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
+  if (brush && d2d_prepare_paint(&paint, brush, &m)) {
+    d2d_bitmap_paint(self, bitmap, dest, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                     source, &paint);
+  }
+}
+
 D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
                        ID2D1Brush *brush, int stroke, double width) {
   D2dTarget *t = d2d_target(self);
@@ -1570,19 +1664,12 @@ D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
   D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
   D2dPolygon p = {0};
   D2dPaint paint = {0};
-  D2dBrush *base = (D2dBrush *)brush;
-  if (base->kind == D2D_BRUSH_SOLID) {
-    d2d_premultiply(base, paint.solid);
-    if (!stroke && shape->kind == D2D_SHAPE_RECT &&
-        d2d_fill_solid_box(t, shape, &m, paint.solid)) {
-      return;
-    }
-  } else {
-    paint.brush = brush;
-    paint.inverse = d2d_multiply(&base->transform, &m);
-    if (!D2D1InvertMatrix(&paint.inverse)) {
-      return;
-    }
+  if (!d2d_prepare_paint(&paint, brush, &m)) {
+    return;
+  }
+  if (!paint.brush && !stroke && shape->kind == D2D_SHAPE_RECT &&
+      d2d_fill_solid_box(t, shape, &m, paint.solid)) {
+    return;
   }
   if (!d2d_outline(&p, shape, &m, stroke, width, 0) ||
       !d2d_fill_polygon(&t->surface, &p, &paint, &t->clip[t->clips],
@@ -1783,9 +1870,11 @@ D2D_API void d2d_target_push_clip(ID2D1RenderTarget *self, const D2D1_RECT_F *r,
   t->clip[++t->clips] = c;
 }
 
+#include "layers.h"
+
 D2D_API void d2d_target_pop_clip(ID2D1RenderTarget *self) {
   D2dTarget *t = d2d_target(self);
-  if (!t->clips) {
+  if (!t->clips || (t->layers && t->layers->depth == t->clips)) {
     t->error = D2DERR_WRONG_STATE;
     return;
   }
@@ -1849,7 +1938,12 @@ D2D_API HRESULT d2d_target_end(ID2D1RenderTarget *self, D2D1_TAG *tag1,
   D2dTarget *t = d2d_target(self);
   HRESULT hr = t->drawing ? t->error : D2DERR_WRONG_STATE;
   if (t->drawing && t->clips) {
-    hr = D2DERR_WRONG_STATE;
+    if (SUCCEEDED(hr)) {
+      hr = t->layers ? D2DERR_PUSH_POP_UNBALANCED : D2DERR_WRONG_STATE;
+    }
+    while (t->layers) {
+      d2d_drop_layer(t);
+    }
     t->clips = 0;
   }
   t->drawing = 0;
@@ -1903,6 +1997,9 @@ D2D_API D2D1_SIZE_U *d2d_target_pixel_size(ID2D1RenderTarget *self, D2D1_SIZE_U 
 
 D2D_API void d2d_target_destroy(void *self) {
   D2dTarget *t = (D2dTarget *)self;
+  while (t->layers) {
+    d2d_drop_layer(t);
+  }
   d2d_replace_params(&t->params, NULL);
   if (t->backing) {
     d2d_release(t->backing);
@@ -2019,6 +2116,11 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_create_stops,
                                                          d2d_create_linear,
                                                          d2d_create_radial,
+                                                         d2d_shared_bitmap,
+                                                         d2d_fill_opacity_mask,
+                                                         d2d_create_layer,
+                                                         d2d_push_layer,
+                                                         d2d_pop_layer,
                                                          d2d_create_tile,
                                                          d2d_target_brush,
                                                          d2d_target_line,

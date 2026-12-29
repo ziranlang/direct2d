@@ -49,6 +49,8 @@ ZIRAN_D2D_AGGREGATE(ID2D1LinearGradientBrush, D2D1_POINT_2F, GetEndPoint)
 #undef ID2D1RadialGradientBrush_GetGradientOriginOffset
 ZIRAN_D2D_AGGREGATE(ID2D1RadialGradientBrush, D2D1_POINT_2F, GetCenter)
 ZIRAN_D2D_AGGREGATE(ID2D1RadialGradientBrush, D2D1_POINT_2F, GetGradientOriginOffset)
+#undef ID2D1Layer_GetSize
+ZIRAN_D2D_AGGREGATE(ID2D1Layer, D2D1_SIZE_F, GetSize)
 #undef ZIRAN_D2D_AGGREGATE
 
 #endif

@@ -48,6 +48,11 @@ axis-aligned clips, DPI and drawing state blocks. Bitmap resources accept
 premultiplied BGRA8 rows or WIC sources, support rectangular updates and
 bitmap copies, and draw with nearest or linear sampling and opacity. The bitmap
 path tests destination pixel centers and uses the target transform and clip.
+Compatible targets expose a live bitmap. Shared ID2D1Bitmap views retain the
+same pixel storage. Bitmap and gradient brushes, graphics opacity masks and
+nested layers support offscreen composition. Each active layer uses a full-size
+intermediate surface and an additional surface for optional masks. ClearType
+layer initialization and text opacity masks are unsupported.
 DirectWrite covers the factory, custom rendering parameters and text formats. Text layout, fonts and glyph rendering are not
 implemented yet. Methods return or record failure where Direct2D does; see the
 [coverage suite](https://ziran-lang.org/coverage/direct2d) for what is measured.
