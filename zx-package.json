@@ -29,6 +29,7 @@
       "state.h",
       "rendering.h",
       "typography.h",
+      "analysis.h",
       "text_renderer.h",
       "mesh.h",
       "paths.h",
