@@ -476,10 +476,17 @@ typedef struct {
 
 D2D_API void d2d_sample_brush(const D2dPaint *, int, int, double *);
 
-/* Fills POLYGON (nonzero winding) with COLOR (premultiplied BGRA, 0..1). */
+D2D_API void d2d_pack_bgra(BYTE *pixel, const double *color) {
+  for (int i = 0; i < 4; i++) {
+    double v = color[i] * 255;
+    pixel[i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
+  }
+}
+
+/* Scan each contour with the polygon's winding or alternate fill rule. */
 D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
                              const D2dPaint *paint, const D2dClip *clip, int aliased) {
-  if (!p->count) {
+  if (!p->count || clip->x0 >= clip->x1 || clip->y0 >= clip->y1) {
     return 1;
   }
   double top = 1e300, bottom = -1e300;
@@ -488,14 +495,30 @@ D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
     top = y < top ? y : top;
     bottom = y > bottom ? y : bottom;
   }
+  if (bottom <= clip->y0 || top >= clip->y1) {
+    return 1;
+  }
   int y0 = (int)floor(top > clip->y0 ? top : clip->y0);
   int y1 = (int)ceil(bottom < clip->y1 ? bottom : clip->y1);
   y0 = y0 < 0 ? 0 : y0;
   y1 = y1 > s->height ? s->height : y1;
-  double *cover = (double *)calloc((size_t)s->width + 2, sizeof(double));
+  if (y0 >= y1) {
+    return 1;
+  }
+  /* Aliased spans have binary coverage. With a whole-pixel clip and an
+   * opaque solid, every selected pixel is replaced exactly once. */
+  int replace = aliased && !paint->brush && paint->solid[3] == 1 &&
+                clip->x0 == floor(clip->x0) && clip->x1 == floor(clip->x1) &&
+                clip->y0 == floor(clip->y0) && clip->y1 == floor(clip->y1);
+  BYTE pixel[4];
+  if (replace) {
+    d2d_pack_bgra(pixel, paint->solid);
+  }
+  double *cover =
+      replace ? NULL : (double *)calloc((size_t)s->width + 2, sizeof(double));
   double *hits = (double *)malloc(sizeof(double) * (size_t)p->count);
   int *dirs = (int *)malloc(sizeof(int) * (size_t)p->count);
-  if (!cover || !hits || !dirs) {
+  if ((!replace && !cover) || !hits || !dirs) {
     free(cover);
     free(hits);
     free(dirs);
@@ -538,14 +561,28 @@ D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
           continue;
         }
         double a = hits[i], b = hits[i + 1];
-        if (aliased) { /* pixel centres inside the span */
-          a = ceil(a - 0.5) + 0.5;
-          b = ceil(b - 0.5) - 0.5;
-          if (b < a) {
+        if (replace) {
+          /* Intersect in device space before converting off-surface edges
+           * to integer coordinates. A span includes its left centre only. */
+          if (a < clip->x0) {
+            a = clip->x0;
+          }
+          if (b > clip->x1) {
+            b = clip->x1;
+          }
+          if (!(a < b)) {
             continue;
           }
-          a -= 0.5;
-          b += 0.5;
+          int start_x = (int)ceil(a - .5), end_x = (int)ceil(b - .5);
+          BYTE *row = s->pixels + (size_t)y * s->stride;
+          for (int x = start_x; x < end_x; x++) {
+            memcpy(row + 4 * x, pixel, 4);
+          }
+          continue;
+        }
+        if (aliased) { /* pixel centres inside the span */
+          a = ceil(a - 0.5);
+          b = ceil(b - 0.5);
         }
         int xa = (int)floor(a), xb = (int)ceil(b);
         xa = xa < 0 ? 0 : xa;
@@ -1845,10 +1882,7 @@ D2D_API int d2d_fill_solid_box(D2dTarget *t, const D2dShape *s,
     return 0;
   }
   BYTE pixel[4];
-  for (int i = 0; i < 4; i++) {
-    double v = color[i] * 255;
-    pixel[i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
-  }
+  d2d_pack_bgra(pixel, color);
   for (int y = (int)top; y < (int)bottom; y++) {
     BYTE *row = t->surface.pixels + (size_t)y * t->surface.stride;
     for (int x = (int)left; x < (int)right; x++) {
@@ -2241,10 +2275,7 @@ D2D_API void d2d_target_clear(ID2D1RenderTarget *self, const D2D1_COLOR_F *color
   }
   int left = (int)clip->x0, right = (int)ceil(clip->x1), bottom = (int)ceil(clip->y1);
   BYTE pixel[4];
-  for (int i = 0; i < 4; i++) {
-    double v = bgra[i] * 255.0;
-    pixel[i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
-  }
+  d2d_pack_bgra(pixel, bgra);
   for (int y = (int)clip->y0; y < bottom; y++) {
     BYTE *row = t->surface.pixels + (size_t)y * t->surface.stride;
     // Whole pixels are overwritten. Only fractional edges need the old color.
