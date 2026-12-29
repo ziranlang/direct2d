@@ -81,7 +81,7 @@ explicit byte stride. The DXGI target writes into that shared storage directly.
 These host interfaces do not import OS handles or GPU textures. Windows builds
 using the system libraries take native HWND and DXGI objects.
 
-The [coverage suite](https://ziran-lang.org/coverage/direct2d) checks individual
+The [coverage suite](https://ziran.run/coverage/direct2d) checks individual
 operations and declarations. A declaration comparison checks the C interface
 and does not imply full implementation or Windows binary compatibility.
 
