@@ -1435,6 +1435,7 @@ typedef struct {
   FLOAT dpi_x, dpi_y;
   int drawing, clips;
   HRESULT error;
+  D2D1_TAG error_tag1, error_tag2;
   D2dLayerFrame *layers;
   D2dClip clip[D2D_CLIP_DEPTH + 1];
   int clip_aliased[D2D_CLIP_DEPTH + 1];
@@ -1445,6 +1446,16 @@ typedef struct {
   DwMemoryDC staging;
   D2dInterop interop;
 } D2dTarget;
+
+/* SetTags and RestoreDrawingState can change both labels before the caller
+ * asks for the first failed operation. Keep its labels with its HRESULT. */
+D2D_API void d2d_target_error(D2dTarget *t, HRESULT hr) {
+  if (SUCCEEDED(t->error) && FAILED(hr)) {
+    t->error = hr;
+    t->error_tag1 = t->state.tag1;
+    t->error_tag2 = t->state.tag2;
+  }
+}
 
 D2D_API void d2d_resource_destroy(void *self) {
   D2dResource *r = (D2dResource *)self;
@@ -1864,11 +1875,11 @@ D2D_API void d2d_fill_opacity_mask(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
                                    const D2D1_RECT_F *dest, const D2D1_RECT_F *source) {
   D2dTarget *t = d2d_target(self);
   if (t->state.antialiasMode != D2D1_ANTIALIAS_MODE_ALIASED) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   if (content != D2D1_OPACITY_MASK_CONTENT_GRAPHICS) {
-    t->error = E_NOTIMPL;
+    d2d_target_error(t, E_NOTIMPL);
     return;
   }
   D2dPaint paint = {0};
@@ -1954,7 +1965,7 @@ D2D_API void d2d_paint_local(ID2D1RenderTarget *self, const D2dShape *shape,
                              int stroke, double width) {
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   if (!brush) {
@@ -1978,7 +1989,7 @@ D2D_API void d2d_paint_local(ID2D1RenderTarget *self, const D2dShape *shape,
                            : d2d_outline(&p, shape, &m, stroke, width, 0);
   if (!ok || !d2d_fill_polygon(&t->surface, &p, &paint, &t->clip[t->clips],
                                t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
-    t->error = E_OUTOFMEMORY;
+    d2d_target_error(t, E_OUTOFMEMORY);
   }
   d2d_polygon_free(&p);
 }
@@ -2117,7 +2128,7 @@ D2D_API void d2d_target_draw_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
 D2D_API void d2d_target_fill_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
                                       ID2D1Brush *brush, ID2D1Brush *opacity) {
   if (opacity) {
-    d2d_target(t)->error = E_NOTIMPL;
+    d2d_target_error(d2d_target(t), E_NOTIMPL);
     return;
   }
   if (g) {
@@ -2174,7 +2185,7 @@ D2D_API void d2d_target_push_clip(ID2D1RenderTarget *self, const D2D1_RECT_F *r,
                                   D2D1_ANTIALIAS_MODE mode) {
   D2dTarget *t = d2d_target(self);
   if (t->clips == D2D_CLIP_DEPTH) {
-    t->error = E_OUTOFMEMORY;
+    d2d_target_error(t, E_OUTOFMEMORY);
     return;
   }
   D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
@@ -2209,7 +2220,7 @@ D2D_API void d2d_target_push_clip(ID2D1RenderTarget *self, const D2D1_RECT_F *r,
 D2D_API void d2d_target_pop_clip(ID2D1RenderTarget *self) {
   D2dTarget *t = d2d_target(self);
   if (!t->clips || (t->layers && t->layers->depth == t->clips)) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   t->clips--;
@@ -2218,7 +2229,7 @@ D2D_API void d2d_target_pop_clip(ID2D1RenderTarget *self) {
 D2D_API void d2d_target_clear(ID2D1RenderTarget *self, const D2D1_COLOR_F *color) {
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   D2D1_COLOR_F c = color ? *color : (D2D1_COLOR_F){0, 0, 0, 0};
@@ -2262,22 +2273,35 @@ D2D_API void d2d_target_clear(ID2D1RenderTarget *self, const D2D1_COLOR_F *color
 D2D_API void d2d_target_begin(ID2D1RenderTarget *self) {
   D2dTarget *t = d2d_target(self);
   if (t->drawing) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
   }
   if (t->dc_target && !t->bound) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
   }
   t->drawing = 1;
+}
+
+// Drawing is synchronous. Report and reset pending errors without ending the session.
+D2D_API HRESULT d2d_flush(ID2D1RenderTarget *self, D2D1_TAG *a, D2D1_TAG *b) {
+  D2dTarget *t = d2d_target(self);
+  HRESULT hr = t->error;
+  t->error = S_OK;
+  if (a) {
+    *a = FAILED(hr) ? t->error_tag1 : 0;
+  }
+  if (b) {
+    *b = FAILED(hr) ? t->error_tag2 : 0;
+  }
+  return hr;
 }
 
 D2D_API HRESULT d2d_target_end(ID2D1RenderTarget *self, D2D1_TAG *tag1,
                                D2D1_TAG *tag2) {
   D2dTarget *t = d2d_target(self);
-  HRESULT hr = t->drawing ? t->error : D2DERR_WRONG_STATE;
-  if (t->drawing && t->clips) {
-    if (SUCCEEDED(hr)) {
-      hr = t->layers ? D2DERR_PUSH_POP_UNBALANCED : D2DERR_WRONG_STATE;
-    }
+  if (!t->drawing) {
+    d2d_target_error(t, D2DERR_WRONG_STATE);
+  } else if (t->clips) {
+    d2d_target_error(t, t->layers ? D2DERR_PUSH_POP_UNBALANCED : D2DERR_WRONG_STATE);
     while (t->layers) {
       d2d_drop_layer(t);
     }
@@ -2285,20 +2309,13 @@ D2D_API HRESULT d2d_target_end(ID2D1RenderTarget *self, D2D1_TAG *tag1,
   }
   if (t->acquired) {
     d2d_dc_drop(t);
-    hr = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
   }
-  if (t->bound && SUCCEEDED(hr)) {
-    hr = d2d_dc_present(t);
+  if (t->bound && SUCCEEDED(t->error)) {
+    d2d_target_error(t, d2d_dc_present(t));
   }
   t->drawing = 0;
-  t->error = S_OK;
-  if (tag1) {
-    *tag1 = FAILED(hr) ? t->state.tag1 : 0;
-  }
-  if (tag2) {
-    *tag2 = FAILED(hr) ? t->state.tag2 : 0;
-  }
-  return hr;
+  return d2d_flush(self, tag1, tag2);
 }
 
 D2D_API D2D1_PIXEL_FORMAT *d2d_target_format(ID2D1RenderTarget *t,
@@ -2438,20 +2455,6 @@ D2D_API HRESULT d2d_get_bitmap(ID2D1BitmapRenderTarget *self, ID2D1Bitmap **out)
   }
   d2d_add_ref(*out);
   return S_OK;
-}
-
-// Drawing is synchronous. Report and reset pending errors without ending the session.
-D2D_API HRESULT d2d_flush(ID2D1RenderTarget *self, D2D1_TAG *a, D2D1_TAG *b) {
-  D2dTarget *t = d2d_target(self);
-  HRESULT hr = t->error;
-  t->error = S_OK;
-  if (a) {
-    *a = FAILED(hr) ? t->state.tag1 : 0;
-  }
-  if (b) {
-    *b = FAILED(hr) ? t->state.tag2 : 0;
-  }
-  return hr;
 }
 
 D2D_API UINT32 d2d_max_bitmap(ID2D1RenderTarget *t) {

@@ -11,7 +11,7 @@ D2D_API void d2d_text_glyph(ID2D1RenderTarget *self, D2D1_POINT_2F point,
                             DWRITE_MEASURING_MODE measure) {
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
@@ -27,7 +27,7 @@ D2D_API void d2d_text_glyph(ID2D1RenderTarget *self, D2D1_POINT_2F point,
                                        : DWRITE_RENDERING_MODE_NATURAL,
                                measure, point.x, point.y, &a);
   if (FAILED(hr)) {
-    t->error = hr;
+    d2d_target_error(t, hr);
     return;
   }
   DwAlpha *mask = (DwAlpha *)a;
@@ -147,13 +147,13 @@ D2D_API void d2d_text_layout(ID2D1RenderTarget *self, D2D1_POINT_2F point,
                              D2D1_DRAW_TEXT_OPTIONS options) {
   D2dTarget *t = d2d_target(self);
   if (!layout || !brush) {
-    t->error = E_INVALIDARG;
+    d2d_target_error(t, E_INVALIDARG);
     return;
   }
   IDWriteTextRenderer *r =
       (IDWriteTextRenderer *)d2d_object(sizeof(D2dObject), &dt_methods, dt_interfaces);
   if (!r) {
-    t->error = E_OUTOFMEMORY;
+    d2d_target_error(t, E_OUTOFMEMORY);
     return;
   }
   DtContext ctx = {self, brush, options};
@@ -170,7 +170,7 @@ D2D_API void d2d_text_layout(ID2D1RenderTarget *self, D2D1_POINT_2F point,
   }
   IDWriteTextRenderer_Release(r);
   if (FAILED(hr)) {
-    t->error = hr;
+    d2d_target_error(t, hr);
   }
 }
 
@@ -179,7 +179,7 @@ D2D_API void d2d_text(ID2D1RenderTarget *self, const WCHAR *text, UINT32 n,
                       D2D1_DRAW_TEXT_OPTIONS options, DWRITE_MEASURING_MODE mode) {
   D2dTarget *t = d2d_target(self);
   if (!box) {
-    t->error = E_INVALIDARG;
+    d2d_target_error(t, E_INVALIDARG);
     return;
   }
   IDWriteTextLayout *layout = NULL;
@@ -190,7 +190,7 @@ D2D_API void d2d_text(ID2D1RenderTarget *self, const WCHAR *text, UINT32 n,
           : dw_create_gdi_layout(NULL, text, n, fmt, w, h, t->dpi_y / 96, NULL,
                                  mode == DWRITE_MEASURING_MODE_GDI_NATURAL, &layout);
   if (FAILED(hr)) {
-    t->error = hr;
+    d2d_target_error(t, hr);
     return;
   }
   d2d_text_layout(self, (D2D1_POINT_2F){box->left, box->top}, layout, brush, options);

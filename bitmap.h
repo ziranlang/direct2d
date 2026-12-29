@@ -353,12 +353,12 @@ D2D_API void d2d_bitmap_paint(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
                               const D2D1_RECT_F *source, const D2dPaint *mask) {
   D2dTarget *t = d2d_target(self);
   if (!t->drawing) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   if (bitmap && t->backing &&
       ((D2dBitmap *)bitmap)->data == ((D2dBitmap *)t->backing)->data) {
-    t->error = (HRESULT)0x88990025;
+    d2d_target_error(t, (HRESULT)0x88990025);
     return;
   }
   if (!bitmap || opacity <= 0) {

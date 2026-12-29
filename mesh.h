@@ -106,11 +106,11 @@ D2D_API void d2d_paint_contours(D2dTarget *t, D2dPolygon *p, ID2D1Brush *b,
                                 const D2D1_MATRIX_3X2_F *m) {
   D2dPaint paint = {0};
   if (!t->drawing) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
   } else if (b && d2d_prepare_paint(&paint, b, m) &&
              !d2d_fill_polygon(&t->surface, p, &paint, &t->clip[t->clips],
                                t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
-    t->error = E_OUTOFMEMORY;
+    d2d_target_error(t, E_OUTOFMEMORY);
   }
 }
 
@@ -120,7 +120,7 @@ D2D_API void d2d_paint_path(ID2D1RenderTarget *self, ID2D1Geometry *g, ID2D1Brus
   D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
   D2dPolygon p = {0};
   if (!d2d_path_polygon(&p, (D2dGeometry *)g, &m, width, .05)) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
   } else {
     d2d_paint_contours(t, &p, b, &m);
   }
@@ -132,7 +132,7 @@ D2D_API void d2d_fill_mesh(ID2D1RenderTarget *self, ID2D1Mesh *mesh, ID2D1Brush 
   D2dMesh *src = (D2dMesh *)mesh;
   if (!src || src->state != 2 ||
       t->state.antialiasMode != D2D1_ANTIALIAS_MODE_ALIASED) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
@@ -146,7 +146,7 @@ D2D_API void d2d_fill_mesh(ID2D1RenderTarget *self, ID2D1Mesh *mesh, ID2D1Brush 
     }
     if (!d2d_polygon_point(&p, &m, a.x, a.y) || !d2d_polygon_point(&p, &m, u.x, u.y) ||
         !d2d_polygon_point(&p, &m, v.x, v.y) || !d2d_polygon_close(&p)) {
-      t->error = E_OUTOFMEMORY;
+      d2d_target_error(t, E_OUTOFMEMORY);
       d2d_polygon_free(&p);
       return;
     }

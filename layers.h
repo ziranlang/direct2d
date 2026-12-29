@@ -85,31 +85,31 @@ D2D_API void d2d_push_layer(ID2D1RenderTarget *self, const D2D1_LAYER_PARAMETERS
   D2dTarget *t = d2d_target(self);
   D2dLayer *l = (D2dLayer *)layer;
   if (!t->drawing || !p || t->clips == D2D_CLIP_DEPTH) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   if (l && l->resource.factory != t->resource.factory) {
-    t->error = D2DERR_WRONG_FACTORY;
+    d2d_target_error(t, D2DERR_WRONG_FACTORY);
     return;
   }
   if (l && l->active) {
-    t->error = D2DERR_LAYER_ALREADY_IN_USE;
+    d2d_target_error(t, D2DERR_LAYER_ALREADY_IN_USE);
     return;
   }
   if (p->layerOptions != D2D1_LAYER_OPTIONS_NONE) {
-    t->error = E_NOTIMPL;
+    d2d_target_error(t, E_NOTIMPL);
     return;
   }
   size_t bytes = (size_t)t->surface.height * t->surface.stride;
   D2dLayerFrame *f = (D2dLayerFrame *)calloc(1, sizeof *f);
   if (!f) {
-    t->error = E_OUTOFMEMORY;
+    d2d_target_error(t, E_OUTOFMEMORY);
     return;
   }
   BYTE *buffer = (BYTE *)calloc(bytes, 1);
   if (!buffer) {
     free(f);
-    t->error = E_OUTOFMEMORY;
+    d2d_target_error(t, E_OUTOFMEMORY);
     return;
   }
   f->prev = t->layers;
@@ -128,7 +128,7 @@ D2D_API void d2d_push_layer(ID2D1RenderTarget *self, const D2D1_LAYER_PARAMETERS
     D2dSurface mask = t->surface;
     mask.pixels = f->mask = (BYTE *)calloc(bytes, 1);
     if (!f->mask) {
-      t->error = E_OUTOFMEMORY;
+      d2d_target_error(t, E_OUTOFMEMORY);
       return;
     }
     D2D1_MATRIX_3X2_F device = d2d_device_matrix(t),
@@ -153,7 +153,7 @@ D2D_API void d2d_push_layer(ID2D1RenderTarget *self, const D2D1_LAYER_PARAMETERS
                  : d2d_outline(&poly, &shape, &matrix, 0, 0, 0);
     if (!ok || !d2d_fill_polygon(&mask, &poly, &paint, &full,
                                  p->maskAntialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
-      t->error = E_OUTOFMEMORY;
+      d2d_target_error(t, E_OUTOFMEMORY);
     }
     d2d_polygon_free(&poly);
   }
@@ -163,7 +163,7 @@ D2D_API void d2d_pop_layer(ID2D1RenderTarget *self) {
   D2dTarget *t = d2d_target(self);
   D2dLayerFrame *f = t->layers;
   if (!f || t->clips != f->depth) {
-    t->error = D2DERR_WRONG_STATE;
+    d2d_target_error(t, D2DERR_WRONG_STATE);
     return;
   }
   const D2dClip *c = &t->clip[t->clips];
