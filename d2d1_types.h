@@ -5,7 +5,7 @@
 typedef struct ID2D1DCRenderTarget ID2D1DCRenderTarget;
 
 struct ID2D1DCRenderTarget {
-  const struct ID2D1DCRenderTargetVtbl *lpVtbl;
+  const struct ID2D1RenderTargetVtbl *lpVtbl;
 };
 
 static const IID IID_ID2D1DCRenderTarget = {

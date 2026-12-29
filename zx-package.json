@@ -29,6 +29,7 @@
       "state.h",
       "rendering.h",
       "typography.h",
+      "dc.h",
       "gdi.h",
       "drawtext.h",
       "geometry_sink.h",
