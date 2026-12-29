@@ -1190,6 +1190,43 @@ D2D_API void d2d_premultiply(const D2dBrush *b, double *bgra) {
   bgra[3] = a;
 }
 
+/* An opaque rectangle on whole pixel boundaries has no partial coverage.
+ * Keep transformed edges and the active clip in device coordinates. */
+D2D_API int d2d_fill_solid_box(D2dTarget *t, const D2dShape *s,
+                               const D2D1_MATRIX_3X2_F *m, const double *color) {
+  if (m->_12 != 0 || m->_21 != 0 || color[3] != 1) {
+    return 0;
+  }
+  double x0, y0, x1, y1;
+  d2d_apply(m, s->x0, s->y0, &x0, &y0);
+  d2d_apply(m, s->x1, s->y1, &x1, &y1);
+  const D2dClip *clip = &t->clip[t->clips];
+  if (x0 != floor(x0) || x1 != floor(x1) || y0 != floor(y0) || y1 != floor(y1)) {
+    return 0;
+  }
+  double left = fmax(fmin(x0, x1), clip->x0), right = fmin(fmax(x0, x1), clip->x1);
+  double top = fmax(fmin(y0, y1), clip->y0), bottom = fmin(fmax(y0, y1), clip->y1);
+  if (left >= right || top >= bottom) {
+    return 1;
+  }
+  if (left != floor(left) || right != floor(right) || top != floor(top) ||
+      bottom != floor(bottom)) {
+    return 0;
+  }
+  BYTE pixel[4];
+  for (int i = 0; i < 4; i++) {
+    double v = color[i] * 255;
+    pixel[i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
+  }
+  for (int y = (int)top; y < (int)bottom; y++) {
+    BYTE *row = t->surface.pixels + (size_t)y * t->surface.stride;
+    for (int x = (int)left; x < (int)right; x++) {
+      memcpy(row + 4 * x, pixel, 4);
+    }
+  }
+  return 1;
+}
+
 D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
                        ID2D1Brush *brush, int stroke, double width) {
   D2dTarget *t = d2d_target(self);
@@ -1204,6 +1241,10 @@ D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
   D2dPolygon p = {0};
   double color[4];
   d2d_premultiply((const D2dBrush *)brush, color);
+  if (!stroke && shape->kind == D2D_SHAPE_RECT &&
+      d2d_fill_solid_box(t, shape, &m, color)) {
+    return;
+  }
   if (!d2d_outline(&p, shape, &m, stroke, width, 0) ||
       !d2d_fill_polygon(&t->surface, &p, color, &t->clip[t->clips],
                         t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
