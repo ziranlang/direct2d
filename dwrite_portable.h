@@ -122,6 +122,10 @@ struct IDWriteTextFormat {
 
 #include "rendering.h"
 
+typedef struct {
+  DWORD dwLowDateTime, dwHighDateTime;
+} FILETIME;
+
 typedef void *HMONITOR;
 static const IID IID_IDWriteNumberSubstitution = {
     0x14885cc9, 0xbab0, 0x4f90, {0xb6, 0xed, 0x5c, 0x36, 0x6a, 0x2c, 0xd0, 0x3d}};
@@ -161,7 +165,17 @@ typedef struct IDWriteFactoryVtbl {
   HRESULT (*CreateRenderingParams)(IDWriteFactory *, IDWriteRenderingParams **);
   HRESULT (*CreateMonitorRenderingParams)(IDWriteFactory *, HMONITOR,
                                           IDWriteRenderingParams **);
+  HRESULT (*CreateFontFileReference)(IDWriteFactory *, const WCHAR *, const FILETIME *,
+                                     IDWriteFontFile **);
+  HRESULT (*CreateFontFace)(IDWriteFactory *, DWRITE_FONT_FACE_TYPE, UINT32,
+                            IDWriteFontFile *const *, UINT32, DWRITE_FONT_SIMULATIONS,
+                            IDWriteFontFace **);
 } IDWriteFactoryVtbl;
+
+#define IDWriteFactory_CreateFontFileReference(self, a, b, c)                          \
+  (self)->lpVtbl->CreateFontFileReference(self, a, b, c)
+#define IDWriteFactory_CreateFontFace(self, a, b, c, d, e, f)                          \
+  (self)->lpVtbl->CreateFontFace(self, a, b, c, d, e, f)
 
 #define IDWriteFactory_CreateTypography(t, o) (t)->lpVtbl->CreateTypography(t, o)
 #define IDWriteFactory_CreateNumberSubstitution(t, m, l, b, o)                         \
@@ -496,10 +510,11 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
 }
 
 #include "typography.h"
+#include "fonts.h"
 static const IDWriteFactoryVtbl dw_factory_methods = {
-    dw_factory_query,  dw_factory_add_ref, dw_factory_release,
-    dw_create_format,  dw_create_params,   dw_create_typography,
-    dw_create_numbers, dw_default_params,  dw_monitor_params};
+    dw_factory_query,  dw_factory_add_ref,   dw_factory_release, dw_create_format,
+    dw_create_params,  dw_create_typography, dw_create_numbers,  dw_default_params,
+    dw_monitor_params, dw_local_file,        dw_create_face};
 static const IID *const dw_factory_iids[] = {&IID_IDWriteFactory, NULL};
 
 D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,

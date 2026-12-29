@@ -55,8 +55,11 @@ same pixel storage. Bitmap and gradient brushes, graphics opacity masks and
 nested layers support offscreen composition. Each active layer uses a full-size
 intermediate surface and an additional surface for optional masks. ClearType
 layer initialization and text opacity masks are unsupported.
-DirectWrite covers the factory, custom rendering parameters and text formats. Text layout, fonts and glyph rendering are not
-implemented yet. Methods return or record failure where Direct2D does; see the
+DirectWrite includes text formats, trimming, typography, number substitution,
+rendering parameters and local TrueType files. Font faces use the shared
+`ziran/raster` TrueType parser for character maps, metrics and outlines.
+Sideways glyph metrics, font collections in TTC files and physical monitor
+settings are unsupported. Methods return or record failure where Direct2D does; see the
 [coverage suite](https://ziran-lang.org/coverage/direct2d) for what is measured.
 
 On Windows, a native C compiler uses the system Direct2D, DirectWrite and WIC
