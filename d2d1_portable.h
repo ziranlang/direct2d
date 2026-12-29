@@ -1636,7 +1636,7 @@ D2D_API void d2d_fill_opacity_mask(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
                                    const D2D1_RECT_F *dest, const D2D1_RECT_F *source) {
   D2dTarget *t = d2d_target(self);
   if (t->state.antialiasMode != D2D1_ANTIALIAS_MODE_ALIASED) {
-    t->error = (HRESULT)0x8899000c;
+    t->error = D2DERR_WRONG_STATE;
     return;
   }
   if (content != D2D1_OPACITY_MASK_CONTENT_GRAPHICS) {
