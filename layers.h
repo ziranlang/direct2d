@@ -147,9 +147,12 @@ D2D_API void d2d_push_layer(ID2D1RenderTarget *self, const D2D1_LAYER_PARAMETERS
     }
     D2dPolygon poly = {0};
     D2dClip full = {0, 0, mask.width, mask.height};
-    if (!d2d_outline(&poly, &shape, &matrix, 0, 0, 0) ||
-        !d2d_fill_polygon(&mask, &poly, &paint, &full,
-                          p->maskAntialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
+    D2dGeometry *maskGeometry = (D2dGeometry *)p->geometricMask;
+    int ok = maskGeometry && maskGeometry->path
+                 ? d2d_flatten(&poly, &maskGeometry->path->geometry, &matrix, .05, 1)
+                 : d2d_outline(&poly, &shape, &matrix, 0, 0, 0);
+    if (!ok || !d2d_fill_polygon(&mask, &poly, &paint, &full,
+                                 p->maskAntialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
       t->error = E_OUTOFMEMORY;
     }
     d2d_polygon_free(&poly);

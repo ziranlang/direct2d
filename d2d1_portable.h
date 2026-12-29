@@ -240,11 +240,15 @@ typedef struct {
   int count, capacity;
   int *ends; /* exclusive end index of each closed contour */
   int contours, contour_capacity;
+  int alternate;
+  BYTE *flags;
+  int flag_capacity;
 } D2dPolygon;
 
 D2D_API void d2d_polygon_free(D2dPolygon *p) {
   free(p->xy);
   free(p->ends);
+  free(p->flags);
   memset(p, 0, sizeof *p);
 }
 
@@ -404,7 +408,7 @@ D2D_API int d2d_winding(const D2dPolygon *p, double x, double y) {
     }
     start = end;
   }
-  return winding;
+  return p->alternate ? winding & 1 : winding;
 }
 
 /* Squared distance from (x, y) to the polygon's edges. */
@@ -534,7 +538,7 @@ D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
       int winding = 0;
       for (int i = 0; i + 1 < n; i++) {
         winding += dirs[i];
-        if (!winding) {
+        if (p->alternate ? !(winding & 1) : !winding) {
           continue;
         }
         double a = hits[i], b = hits[i + 1];
@@ -612,7 +616,25 @@ D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
   HRESULT (*ComputeArea)(T * This, const D2D1_MATRIX_3X2_F *transform,                 \
                          FLOAT tolerance, FLOAT *area);                                \
   HRESULT (*ComputeLength)(T * This, const D2D1_MATRIX_3X2_F *transform,               \
-                           FLOAT tolerance, FLOAT *length);
+                           FLOAT tolerance, FLOAT *length);                            \
+  HRESULT (*GetWidenedBounds)(T *, FLOAT, ID2D1StrokeStyle *,                          \
+                              const D2D1_MATRIX_3X2_F *, FLOAT, D2D1_RECT_F *);        \
+  HRESULT (*CompareWithGeometry)(T *, ID2D1Geometry *, const D2D1_MATRIX_3X2_F *,      \
+                                 FLOAT, D2D1_GEOMETRY_RELATION *);                     \
+  HRESULT (*Simplify)(T *, D2D1_GEOMETRY_SIMPLIFICATION_OPTION,                        \
+                      const D2D1_MATRIX_3X2_F *, FLOAT,                                \
+                      ID2D1SimplifiedGeometrySink *);                                  \
+  HRESULT (*Tessellate)(T *, const D2D1_MATRIX_3X2_F *, FLOAT,                         \
+                        ID2D1TessellationSink *);                                      \
+  HRESULT (*CombineWithGeometry)(T *, ID2D1Geometry *, D2D1_COMBINE_MODE,              \
+                                 const D2D1_MATRIX_3X2_F *, FLOAT,                     \
+                                 ID2D1SimplifiedGeometrySink *);                       \
+  HRESULT (*Outline)(T *, const D2D1_MATRIX_3X2_F *, FLOAT,                            \
+                     ID2D1SimplifiedGeometrySink *);                                   \
+  HRESULT (*ComputePointAtLength)(T *, FLOAT, const D2D1_MATRIX_3X2_F *, FLOAT,        \
+                                  D2D1_POINT_2F *, D2D1_POINT_2F *);                   \
+  HRESULT (*Widen)(T *, FLOAT, ID2D1StrokeStyle *, const D2D1_MATRIX_3X2_F *, FLOAT,   \
+                   ID2D1SimplifiedGeometrySink *);
 
 typedef struct ID2D1ResourceVtbl {
   D2D_RESOURCE_METHODS(ID2D1Resource)
@@ -639,6 +661,8 @@ typedef struct ID2D1SolidColorBrushVtbl {
 struct ID2D1SolidColorBrush {
   const ID2D1SolidColorBrushVtbl *lpVtbl;
 };
+
+#include "path_api.h"
 
 typedef struct ID2D1GeometryVtbl {
   D2D_GEOMETRY_METHODS(ID2D1Geometry)
@@ -1102,6 +1126,8 @@ typedef struct ID2D1RenderTargetVtbl {
                                           ID2D1BitmapRenderTarget **);
   HRESULT (*Flush)(ID2D1RenderTarget *, D2D1_TAG *, D2D1_TAG *);
   HRESULT (*GetBitmap)(ID2D1BitmapRenderTarget *, ID2D1Bitmap **);
+  HRESULT (*CreateMesh)(ID2D1RenderTarget *, ID2D1Mesh **);
+  void (*FillMesh)(ID2D1RenderTarget *, ID2D1Mesh *, ID2D1Brush *);
 } ID2D1RenderTargetVtbl;
 
 #define ID2D1Bitmap_CopyFromRenderTarget(t, p, r, s)                                   \
@@ -1145,6 +1171,9 @@ typedef struct ID2D1FactoryVtbl {
       ID2D1Factory *This, IWICBitmap *target,
       const D2D1_RENDER_TARGET_PROPERTIES *properties,
       ID2D1RenderTarget **renderTarget);
+  HRESULT (*CreatePathGeometry)(ID2D1Factory *, ID2D1PathGeometry **);
+  HRESULT (*CreateGeometryGroup)(ID2D1Factory *, D2D1_FILL_MODE, ID2D1Geometry **,
+                                 UINT32, ID2D1GeometryGroup **);
 } ID2D1FactoryVtbl;
 
 struct ID2D1Factory {
@@ -1339,6 +1368,7 @@ typedef struct {
   D2D1_ROUNDED_RECT source; /* the creation arguments, returned unchanged */
   D2D1_ELLIPSE ellipse;
   const D2D1_MATRIX_3X2_F *local;
+  struct D2dPath *path;
 } D2dGeometry;
 
 D2D_API D2D1_MATRIX_3X2_F d2d_geometry_matrix(const D2dGeometry *g,
@@ -1440,8 +1470,13 @@ static const IID *const d2d_brush_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Brush,
 
 /* Geometries share one implementation; the method tables differ only in the
  * type of THIS and the final accessor. */
+#include "path_math.h"
+
 D2D_API HRESULT d2d_geometry_bounds(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
                                     D2D1_RECT_F *bounds) {
+  if (((D2dGeometry *)g)->path) {
+    return d2d_path_bounds(g, m, 0, bounds);
+  }
   D2dPolygon p = {0};
   if (!bounds) {
     return E_INVALIDARG;
@@ -1470,6 +1505,9 @@ D2D_API HRESULT d2d_geometry_bounds(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m
 D2D_API HRESULT d2d_geometry_fill_contains(ID2D1Geometry *g, D2D1_POINT_2F point,
                                            const D2D1_MATRIX_3X2_F *m, FLOAT tolerance,
                                            BOOL *contains) {
+  if (((D2dGeometry *)g)->path) {
+    return d2d_path_hit(g, m, point, 0, tolerance, contains);
+  }
   D2dPolygon p = {0};
   if (!contains) {
     return E_INVALIDARG;
@@ -1490,6 +1528,9 @@ D2D_API HRESULT d2d_geometry_stroke_contains(ID2D1Geometry *g, D2D1_POINT_2F poi
                                              FLOAT width, ID2D1StrokeStyle *style,
                                              const D2D1_MATRIX_3X2_F *m,
                                              FLOAT tolerance, BOOL *contains) {
+  if (((D2dGeometry *)g)->path) {
+    return d2d_path_hit(g, m, point, width, tolerance, contains);
+  }
   (void)style;
   D2dPolygon p = {0};
   if (!contains) {
@@ -1509,6 +1550,9 @@ D2D_API HRESULT d2d_geometry_stroke_contains(ID2D1Geometry *g, D2D1_POINT_2F poi
 
 D2D_API HRESULT d2d_geometry_area(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
                                   FLOAT tolerance, FLOAT *area) {
+  if (((D2dGeometry *)g)->path) {
+    return d2d_path_area(g, m, tolerance, area);
+  }
   (void)tolerance;
   const D2dShape *s = &((D2dGeometry *)g)->shape;
   D2D1_MATRIX_3X2_F matrix = d2d_geometry_matrix((D2dGeometry *)g, m);
@@ -1529,6 +1573,9 @@ D2D_API HRESULT d2d_geometry_area(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
 
 D2D_API HRESULT d2d_geometry_length(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F *m,
                                     FLOAT tolerance, FLOAT *length) {
+  if (((D2dGeometry *)g)->path) {
+    return d2d_measure(g, m, tolerance, 0, NULL, NULL, length);
+  }
   (void)tolerance;
   D2dPolygon p = {0};
   if (!length) {
@@ -1591,7 +1638,25 @@ D2D_API void d2d_geometry_ellipse(ID2D1Geometry *g, D2D1_ELLIPSE *ellipse) {
       (HRESULT(*)(T *, D2D1_POINT_2F, const D2D1_MATRIX_3X2_F *, FLOAT,                \
                   BOOL *))d2d_geometry_fill_contains,                                  \
       (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT, FLOAT *))d2d_geometry_area,   \
-      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT, FLOAT *))d2d_geometry_length
+      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT, FLOAT *))d2d_geometry_length, \
+      (HRESULT(*)(T *, FLOAT, ID2D1StrokeStyle *, const D2D1_MATRIX_3X2_F *, FLOAT,    \
+                  D2D1_RECT_F *))d2d_wide_bounds,                                      \
+      (HRESULT(*)(T *, ID2D1Geometry *, const D2D1_MATRIX_3X2_F *, FLOAT,              \
+                  D2D1_GEOMETRY_RELATION *))d2d_compare,                               \
+      (HRESULT(*)(T *, D2D1_GEOMETRY_SIMPLIFICATION_OPTION, const D2D1_MATRIX_3X2_F *, \
+                  FLOAT, ID2D1SimplifiedGeometrySink *))d2d_simplify,                  \
+      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT,                               \
+                  ID2D1TessellationSink *))d2d_tessellate,                             \
+      (HRESULT(*)(T *, ID2D1Geometry *, D2D1_COMBINE_MODE, const D2D1_MATRIX_3X2_F *,  \
+                  FLOAT, ID2D1SimplifiedGeometrySink *))d2d_combine,                   \
+      (HRESULT(*)(T *, const D2D1_MATRIX_3X2_F *, FLOAT,                               \
+                  ID2D1SimplifiedGeometrySink *))d2d_boundary,                         \
+      (HRESULT(*)(T *, FLOAT, const D2D1_MATRIX_3X2_F *, FLOAT, D2D1_POINT_2F *,       \
+                  D2D1_POINT_2F *))d2d_point_at,                                       \
+      (HRESULT(*)(T *, FLOAT, ID2D1StrokeStyle *, const D2D1_MATRIX_3X2_F *, FLOAT,    \
+                  ID2D1SimplifiedGeometrySink *))d2d_widen
+
+#include "paths.h"
 
 static const ID2D1RectangleGeometryVtbl d2d_rectangle_methods = {
     D2D_GEOMETRY_TABLE(ID2D1RectangleGeometry),
@@ -1667,6 +1732,7 @@ D2D_API HRESULT d2d_factory_transformed(ID2D1Factory *f, ID2D1Geometry *source,
   g->combined = d2d_geometry_matrix(src, m);
   g->geometry.local = &g->combined;
   g->geometry.shape = src->shape;
+  g->geometry.path = src->path;
   *out = (ID2D1TransformedGeometry *)g;
   return S_OK;
 }
@@ -1970,11 +2036,19 @@ D2D_API void d2d_target_fill_ellipse(ID2D1RenderTarget *t, const D2D1_ELLIPSE *e
   d2d_paint(t, &s, brush, 0, 0);
 }
 
+#include "mesh.h"
+
 D2D_API void d2d_target_draw_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
                                       ID2D1Brush *brush, FLOAT width,
                                       ID2D1StrokeStyle *style) {
   (void)style;
   if (g) {
+    if (((D2dGeometry *)g)->path) {
+      if (width > 0) {
+        d2d_paint_path(t, g, brush, width);
+      }
+      return;
+    }
     d2d_paint_local(t, &((D2dGeometry *)g)->shape, ((D2dGeometry *)g)->local, brush, 1,
                     width);
   }
@@ -1987,6 +2061,10 @@ D2D_API void d2d_target_fill_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
     return;
   }
   if (g) {
+    if (((D2dGeometry *)g)->path) {
+      d2d_paint_path(t, g, brush, 0);
+      return;
+    }
     d2d_paint_local(t, &((D2dGeometry *)g)->shape, ((D2dGeometry *)g)->local, brush, 0,
                     0);
   }
@@ -2352,7 +2430,9 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_pixel_size,
                                                          d2d_compatible,
                                                          d2d_flush,
-                                                         d2d_get_bitmap};
+                                                         d2d_get_bitmap,
+                                                         d2d_create_mesh,
+                                                         d2d_fill_mesh};
 static const IID *const d2d_target_iids[] = {&IID_ID2D1Resource, &IID_ID2D1RenderTarget,
                                              NULL};
 
@@ -2468,10 +2548,11 @@ D2D_API HRESULT d2d_factory_wic_target(ID2D1Factory *self, IWICBitmap *bitmap,
 }
 
 static const ID2D1FactoryVtbl d2d_factory_methods = {
-    d2d_factory_query,   d2d_factory_add_ref,   d2d_factory_release,
-    d2d_factory_reload,  d2d_factory_dpi,       d2d_factory_rectangle,
-    d2d_factory_rounded, d2d_factory_ellipse,   d2d_factory_transformed,
-    d2d_factory_block,   d2d_factory_wic_target};
+    d2d_factory_query,   d2d_factory_add_ref,    d2d_factory_release,
+    d2d_factory_reload,  d2d_factory_dpi,        d2d_factory_rectangle,
+    d2d_factory_rounded, d2d_factory_ellipse,    d2d_factory_transformed,
+    d2d_factory_block,   d2d_factory_wic_target, d2d_create_path,
+    d2d_create_group};
 static const IID *const d2d_factory_iids[] = {&IID_ID2D1Factory, NULL};
 
 D2D_API HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE type, REFIID riid,
