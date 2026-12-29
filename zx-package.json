@@ -29,6 +29,8 @@
       "state.h",
       "rendering.h",
       "typography.h",
+      "drawtext.h",
+      "geometry_sink.h",
       "glyphs.h",
       "analysis.h",
       "text_renderer.h",

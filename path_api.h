@@ -29,32 +29,6 @@
 #define ID2D1TransformedGeometry_Widen(t, a, b, c, d, e)                               \
   (t)->lpVtbl->Widen(t, a, b, c, d, e)
 
-typedef struct ID2D1SimplifiedGeometrySinkVtbl {
-  D2D_UNKNOWN_METHODS(ID2D1SimplifiedGeometrySink)
-  void (*SetFillMode)(ID2D1SimplifiedGeometrySink *, D2D1_FILL_MODE);
-  void (*SetSegmentFlags)(ID2D1SimplifiedGeometrySink *, D2D1_PATH_SEGMENT);
-  void (*BeginFigure)(ID2D1SimplifiedGeometrySink *, D2D1_POINT_2F, D2D1_FIGURE_BEGIN);
-  void (*AddLines)(ID2D1SimplifiedGeometrySink *, const D2D1_POINT_2F *, UINT32);
-  void (*AddBeziers)(ID2D1SimplifiedGeometrySink *, const D2D1_BEZIER_SEGMENT *,
-                     UINT32);
-  void (*EndFigure)(ID2D1SimplifiedGeometrySink *, D2D1_FIGURE_END);
-  HRESULT (*Close)(ID2D1SimplifiedGeometrySink *);
-} ID2D1SimplifiedGeometrySinkVtbl;
-
-#define ID2D1SimplifiedGeometrySink_QueryInterface(t, a, b)                            \
-  (t)->lpVtbl->QueryInterface(t, a, b)
-#define ID2D1SimplifiedGeometrySink_AddRef(t) (t)->lpVtbl->AddRef(t)
-#define ID2D1SimplifiedGeometrySink_Release(t) (t)->lpVtbl->Release(t)
-#define ID2D1SimplifiedGeometrySink_SetFillMode(t, a) (t)->lpVtbl->SetFillMode(t, a)
-#define ID2D1SimplifiedGeometrySink_SetSegmentFlags(t, a)                              \
-  (t)->lpVtbl->SetSegmentFlags(t, a)
-#define ID2D1SimplifiedGeometrySink_BeginFigure(t, a, b)                               \
-  (t)->lpVtbl->BeginFigure(t, a, b)
-#define ID2D1SimplifiedGeometrySink_AddLines(t, a, b) (t)->lpVtbl->AddLines(t, a, b)
-#define ID2D1SimplifiedGeometrySink_AddBeziers(t, a, b) (t)->lpVtbl->AddBeziers(t, a, b)
-#define ID2D1SimplifiedGeometrySink_EndFigure(t, a) (t)->lpVtbl->EndFigure(t, a)
-#define ID2D1SimplifiedGeometrySink_Close(t) (t)->lpVtbl->Close(t)
-
 typedef struct ID2D1GeometrySinkVtbl {
   D2D_UNKNOWN_METHODS(ID2D1GeometrySink)
   void (*SetFillMode)(ID2D1GeometrySink *, D2D1_FILL_MODE);

@@ -55,14 +55,6 @@ struct ID2D1PathGeometry {
 
 static const IID IID_ID2D1PathGeometry = {
     0x2cd906a5, 0x12e2, 0x11dc, {0x9f, 0xed, 0x0, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
-typedef struct ID2D1SimplifiedGeometrySink ID2D1SimplifiedGeometrySink;
-
-struct ID2D1SimplifiedGeometrySink {
-  const struct ID2D1SimplifiedGeometrySinkVtbl *lpVtbl;
-};
-
-static const IID IID_ID2D1SimplifiedGeometrySink = {
-    0x2cd9069e, 0x12e2, 0x11dc, {0x9f, 0xed, 0x0, 0x11, 0x43, 0xa0, 0x55, 0xf9}};
 
 struct ID2D1StrokeStyle {
   const struct ID2D1StrokeStyleVtbl *lpVtbl;
@@ -140,25 +132,6 @@ typedef enum {
 #define D2D1_FEATURE_LEVEL_FORCE_DWORD (0xffffffff)
 
 typedef enum {
-  D2D1_FIGURE_BEGIN_FILLED = 0,
-  D2D1_FIGURE_BEGIN_HOLLOW = 1
-} D2D1_FIGURE_BEGIN;
-
-#define D2D1_FIGURE_BEGIN_FORCE_DWORD 0xffffffffu
-
-typedef enum { D2D1_FIGURE_END_OPEN = 0, D2D1_FIGURE_END_CLOSED = 1 } D2D1_FIGURE_END;
-
-#define D2D1_FIGURE_END_FORCE_DWORD 0xffffffffu
-
-typedef enum {
-  D2D1_FILL_MODE_ALTERNATE = 0,
-  D2D1_FILL_MODE_WINDING = 1
-} D2D1_FILL_MODE;
-
-#define D2D1_FILL_MODE_FORCE_DWORD 0xffffffffu
-#define D2D1_GAMMA_FORCE_DWORD (0xffffffff)
-
-typedef enum {
   D2D1_GEOMETRY_RELATION_UNKNOWN = 0,
   D2D1_GEOMETRY_RELATION_DISJOINT = 1,
   D2D1_GEOMETRY_RELATION_IS_CONTAINED = 2,
@@ -185,14 +158,6 @@ typedef enum {
 
 #define D2D1_LINE_JOIN_FORCE_DWORD 0xffffffffu
 #define D2D1_OPACITY_MASK_CONTENT_FORCE_DWORD (0xffffffff)
-
-typedef enum {
-  D2D1_PATH_SEGMENT_NONE = 0x00000000,
-  D2D1_PATH_SEGMENT_FORCE_UNSTROKED = 0x00000001,
-  D2D1_PATH_SEGMENT_FORCE_ROUND_LINE_JOIN = 0x00000002
-} D2D1_PATH_SEGMENT;
-
-#define D2D1_PATH_SEGMENT_FORCE_DWORD 0xffffffffu
 
 typedef enum {
   D2D1_PRESENT_OPTIONS_NONE = 0x00000000,
@@ -228,10 +193,6 @@ typedef struct {
   D2D1_SWEEP_DIRECTION sweepDirection;
   D2D1_ARC_SIZE arcSize;
 } D2D1_ARC_SEGMENT;
-
-typedef struct {
-  D2D1_POINT_2F point1, point2, point3;
-} D2D1_BEZIER_SEGMENT;
 
 typedef struct {
   D2D1_POINT_2F point1, point2;

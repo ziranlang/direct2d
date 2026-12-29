@@ -86,6 +86,8 @@ typedef struct IDWriteFontFileVtbl {
 #define IDWriteFontFile_Analyze(self, a, b, c, d)                                      \
   (self)->lpVtbl->Analyze(self, a, b, c, d)
 
+#include "geometry_sink.h"
+
 typedef struct IDWriteFontFaceVtbl {
   DW_UNKNOWN(IDWriteFontFace)
   DWRITE_FONT_FACE_TYPE (*GetType)(IDWriteFontFace *);
@@ -110,7 +112,13 @@ typedef struct IDWriteFontFaceVtbl {
   HRESULT (*GetGdiCompatibleGlyphMetrics)(IDWriteFontFace *, FLOAT, FLOAT,
                                           const DWRITE_MATRIX *, BOOL, const UINT16 *,
                                           UINT32, DWRITE_GLYPH_METRICS *, BOOL);
+  HRESULT (*GetGlyphRunOutline)(IDWriteFontFace *, FLOAT, const UINT16 *, const FLOAT *,
+                                const DWRITE_GLYPH_OFFSET *, UINT32, BOOL, BOOL,
+                                IDWriteGeometrySink *);
 } IDWriteFontFaceVtbl;
+
+#define IDWriteFontFace_GetGlyphRunOutline(self, a, b, c, d, e, f, g, h)               \
+  (self)->lpVtbl->GetGlyphRunOutline(self, a, b, c, d, e, f, g, h)
 
 #define IDWriteFontFace_QueryInterface(self, a, b)                                     \
   (self)->lpVtbl->QueryInterface(self, a, b)
@@ -739,13 +747,17 @@ D2D_API HRESULT dw_gdi_glyphs(IDWriteFontFace *self, FLOAT em, FLOAT dpi,
   }
   return S_OK;
 }
+
+D2D_API HRESULT dw_outline(IDWriteFontFace *, FLOAT, const UINT16 *, const FLOAT *,
+                           const DWRITE_GLYPH_OFFSET *, UINT32, BOOL, BOOL,
+                           IDWriteGeometrySink *);
 DW_OBJECT(IDWriteFontFace, dw_face)
 static const IDWriteFontFaceVtbl dw_face_methods = {
     dw_face_query,   dw_face_add_ref,  dw_face_release,     dw_face_type,
     dw_face_files,   dw_face_index,    dw_face_simulations, dw_face_symbol,
     dw_face_metrics, dw_glyph_count,   dw_glyph_metrics,    dw_glyph_ids,
     dw_face_table,   dw_release_table, dw_recommend,        dw_gdi_metrics,
-    dw_gdi_glyphs};
+    dw_gdi_glyphs,   dw_outline};
 
 D2D_API HRESULT dw_create_face(IDWriteFactory *factory, DWRITE_FONT_FACE_TYPE type,
                                UINT32 count, IDWriteFontFile *const *files,

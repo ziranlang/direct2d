@@ -10,10 +10,6 @@
 
 typedef UINT64 D2D1_TAG;
 
-typedef struct {
-  FLOAT x, y;
-} D2D1_POINT_2F;
-
 typedef D2D1_POINT_2F D2D_POINT_2F;
 
 typedef struct {
@@ -1130,7 +1126,21 @@ typedef struct ID2D1RenderTargetVtbl {
   void (*FillMesh)(ID2D1RenderTarget *, ID2D1Mesh *, ID2D1Brush *);
   UINT32 (*GetMaximumBitmapSize)(ID2D1RenderTarget *);
   BOOL (*IsSupported)(ID2D1RenderTarget *, const D2D1_RENDER_TARGET_PROPERTIES *);
+  void (*DrawGlyphRun)(ID2D1RenderTarget *, D2D1_POINT_2F, const DWRITE_GLYPH_RUN *,
+                       ID2D1Brush *, DWRITE_MEASURING_MODE);
+  void (*DrawTextLayout)(ID2D1RenderTarget *, D2D1_POINT_2F, IDWriteTextLayout *,
+                         ID2D1Brush *, D2D1_DRAW_TEXT_OPTIONS);
+  void (*DrawText)(ID2D1RenderTarget *, const WCHAR *, UINT32, IDWriteTextFormat *,
+                   const D2D1_RECT_F *, ID2D1Brush *, D2D1_DRAW_TEXT_OPTIONS,
+                   DWRITE_MEASURING_MODE);
 } ID2D1RenderTargetVtbl;
+
+#define ID2D1RenderTarget_DrawGlyphRun(self, a, b, c, d)                               \
+  (self)->lpVtbl->DrawGlyphRun(self, a, b, c, d)
+#define ID2D1RenderTarget_DrawTextLayout(self, a, b, c, d)                             \
+  (self)->lpVtbl->DrawTextLayout(self, a, b, c, d)
+#define ID2D1RenderTarget_DrawText(self, a, b, c, d, e, f, g)                          \
+  (self)->lpVtbl->DrawText(self, a, b, c, d, e, f, g)
 
 #define ID2D1RenderTarget_GetMaximumBitmapSize(t) (t)->lpVtbl->GetMaximumBitmapSize(t)
 #define ID2D1RenderTarget_IsSupported(t, p) (t)->lpVtbl->IsSupported(t, p)
@@ -2406,6 +2416,7 @@ D2D_API BOOL d2d_supported(ID2D1RenderTarget *t,
           p->pixelFormat.alphaMode == D2D1_ALPHA_MODE_IGNORE);
 }
 
+#include "drawtext.h"
 static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_add_ref,
                                                          d2d_target_release,
@@ -2460,7 +2471,10 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_create_mesh,
                                                          d2d_fill_mesh,
                                                          d2d_max_bitmap,
-                                                         d2d_supported};
+                                                         d2d_supported,
+                                                         d2d_text_glyph,
+                                                         d2d_text_layout,
+                                                         d2d_text};
 static const IID *const d2d_target_iids[] = {&IID_ID2D1Resource, &IID_ID2D1RenderTarget,
                                              NULL};
 

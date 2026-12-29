@@ -238,4 +238,41 @@ D2D_API HRESULT dw_create_alpha(IDWriteFactory *factory, const DWRITE_GLYPH_RUN 
   return S_OK;
 }
 
+/* Emit the flattened TrueType contours in baseline-relative coordinates. */
+D2D_API HRESULT dw_outline(IDWriteFontFace *face, FLOAT em, const UINT16 *ids,
+                           const FLOAT *adv, const DWRITE_GLYPH_OFFSET *offset,
+                           UINT32 n, BOOL sideways, BOOL rtl,
+                           IDWriteGeometrySink *sink) {
+  if (!sink) {
+    return E_INVALIDARG;
+  }
+  DWRITE_GLYPH_RUN run = {face, em, n, ids, adv, offset, sideways, (UINT32)rtl};
+  ZrTtPath path = {0};
+  HRESULT hr = dw_run_path(&run, 1, NULL, 0, 0, &path);
+  if (SUCCEEDED(hr)) {
+    ID2D1SimplifiedGeometrySink_SetFillMode(sink, D2D1_FILL_MODE_WINDING);
+    int open = 0;
+    D2D1_POINT_2F first = {0};
+    for (int i = 0; i < path.count; ++i) {
+      ZrTtSegment e = path.edges[i];
+      if (!open) {
+        first = (D2D1_POINT_2F){e.x0, e.y0};
+        ID2D1SimplifiedGeometrySink_BeginFigure(sink, first, D2D1_FIGURE_BEGIN_FILLED);
+        open = 1;
+      }
+      if ((e.x1 == first.x && e.y1 == first.y)) {
+        ID2D1SimplifiedGeometrySink_EndFigure(sink, D2D1_FIGURE_END_CLOSED);
+        open = 0;
+      } else {
+        D2D1_POINT_2F pt = {e.x1, e.y1};
+        ID2D1SimplifiedGeometrySink_AddLines(sink, &pt, 1);
+      }
+    }
+    if (open) {
+      ID2D1SimplifiedGeometrySink_EndFigure(sink, D2D1_FIGURE_END_CLOSED);
+    }
+  }
+  free(path.edges);
+  return hr;
+}
 #endif
