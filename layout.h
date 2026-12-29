@@ -2,6 +2,7 @@
  * helpers. Keep UTF-16 offsets independent of host wchar_t and font APIs. */
 #ifndef ZIRAN_DWRITE_LAYOUT_H
 #define ZIRAN_DWRITE_LAYOUT_H
+#include "text_renderer.h"
 
 typedef enum {
   DL_FAMILY,
@@ -37,6 +38,7 @@ typedef struct {
   WCHAR *text;
   UINT32 length;
   FLOAT width, height, scale;
+  DWRITE_MEASURING_MODE mode;
   DwSpan spans[DL_COUNT];
 } DwLayout;
 
@@ -257,6 +259,10 @@ typedef struct {
   DWRITE_CLUSTER_METRICS metric;
   DWRITE_HIT_TEST_METRICS hit;
   FLOAT ascent, descent;
+  UINT16 glyph;
+  DWRITE_OVERHANG_METRICS ink;
+  IDWriteInlineObject *object;
+  BOOL breakBefore, breakAfter;
 } DwCell;
 
 typedef struct {
@@ -274,6 +280,11 @@ typedef struct {
 } DwGeometry;
 
 D2D_API void dl_free_geometry(DwGeometry *g) {
+  for (UINT32 i = 0; i < g->count; i++) {
+    if (g->cells[i].object) {
+      IDWriteInlineObject_Release(g->cells[i].object);
+    }
+  }
   free(g->cells);
   free(g->rows);
 }
@@ -352,58 +363,92 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
     DwCell *cell = &g->cells[g->count++];
     DWRITE_CLUSTER_METRICS *c = &cell->metric;
     UINT32 start = p, ch = l->text[p++];
-    if (ch == '\r' && p < l->length && l->text[p] == '\n') {
-      p++;
-    } else if (ch >= 0xd800 && ch <= 0xdbff && p < l->length && l->text[p] >= 0xdc00 &&
-               l->text[p] <= 0xdfff) {
-      ch = 0x10000 + (ch - 0xd800) * 1024 + l->text[p++] - 0xdc00;
-    }
-    c->isNewline = ch == '\r' || ch == '\n' || ch == 0x2028 || ch == 0x2029;
-    if (!c->isNewline) {
-      while (p < l->length && p - start < UINT16_MAX && l->text[p] >= 0x300 &&
-             l->text[p] <= 0x36f) {
+    DwSpan *span = dl_find(&l->spans[DL_INLINE], start);
+    cell->object = (IDWriteInlineObject *)span->value.object;
+    if (cell->object) {
+      IDWriteInlineObject_AddRef(cell->object);
+      UINT32 limit =
+          span->next && span->next->start < l->length ? span->next->start : l->length;
+      p = limit - start > UINT16_MAX ? start + UINT16_MAX : limit;
+      DWRITE_INLINE_OBJECT_METRICS im = {0};
+      DWRITE_BREAK_CONDITION before = DWRITE_BREAK_CONDITION_NEUTRAL,
+                             after = DWRITE_BREAK_CONDITION_NEUTRAL;
+      IDWriteInlineObject_GetMetrics(cell->object, &im);
+      IDWriteInlineObject_GetBreakConditions(cell->object, &before, &after);
+      cell->ascent = im.baseline;
+      cell->descent = im.height - im.baseline;
+      c->length = (UINT16)(p - start);
+      c->width = im.width;
+      cell->breakBefore = before == DWRITE_BREAK_CONDITION_MUST_BREAK;
+      cell->breakAfter = after == DWRITE_BREAK_CONDITION_MUST_BREAK;
+      if (g->count > 1 && before != DWRITE_BREAK_CONDITION_NEUTRAL) {
+        g->cells[g->count - 2].metric.canWrapLineAfter =
+            before != DWRITE_BREAK_CONDITION_MAY_NOT_BREAK;
+      }
+      c->canWrapLineAfter = after != DWRITE_BREAK_CONDITION_MAY_NOT_BREAK;
+      cell->hit = (DWRITE_HIT_TEST_METRICS){start, c->length, 0,     0,    c->width,
+                                            0,     rtl,       FALSE, FALSE};
+    } else {
+      if (ch == '\r' && p < l->length && l->text[p] == '\n') {
         p++;
+      } else if (ch >= 0xd800 && ch <= 0xdbff && p < l->length &&
+                 l->text[p] >= 0xdc00 && l->text[p] <= 0xdfff) {
+        ch = 0x10000 + (ch - 0xd800) * 1024 + l->text[p++] - 0xdc00;
       }
-    }
-    c->length = (UINT16)(p - start);
-    c->isWhitespace = ch == ' ' || ch == '\t' || ch == 0x3000;
-    c->isSoftHyphen = ch == 0xad;
-    c->isRightToLeft = rtl;
-    c->canWrapLineAfter = c->isWhitespace || c->isNewline || c->isSoftHyphen ||
-                          ch == '-' || ch == 0x200b || ch >= 0x2e80 || p == l->length;
-    if (start >= run.startPosition + run.length) {
-      if (face) {
-        IDWriteFontFace_Release(face);
+      c->isNewline = ch == '\r' || ch == '\n' || ch == 0x2028 || ch == 0x2029;
+      if (!c->isNewline) {
+        while (p < l->length && p - start < UINT16_MAX && l->text[p] >= 0x300 &&
+               l->text[p] <= 0x36f) {
+          p++;
+        }
       }
-      face = dl_face(self, start, &run);
-      if (face) {
-        IDWriteFontFace_GetMetrics(face, &fm);
+      c->length = (UINT16)(p - start);
+      c->isWhitespace = ch == ' ' || ch == '\t' || ch == 0x3000;
+      c->isSoftHyphen = ch == 0xad;
+      c->isRightToLeft = rtl;
+      c->canWrapLineAfter = c->isWhitespace || c->isNewline || c->isSoftHyphen ||
+                            ch == '-' || ch == 0x200b || ch >= 0x2e80 || p == l->length;
+      if (start >= run.startPosition + run.length) {
+        if (face) {
+          IDWriteFontFace_Release(face);
+        }
+        face = dl_face(self, start, &run);
+        if (face) {
+          IDWriteFontFace_GetMetrics(face, &fm);
+        }
       }
-    }
-    FLOAT em = dl_get(self, DL_SIZE, start, NULL).size;
-    cell->ascent = em * .95f;
-    cell->descent = em * .25f;
-    c->width = c->isNewline ? 0 : dl_advance(ch, em);
-    if (face && fm.designUnitsPerEm) {
-      FLOAT unit = em / fm.designUnitsPerEm;
-      cell->ascent = fm.ascent * unit;
-      cell->descent = fm.descent * unit;
-      UINT16 glyph;
-      DWRITE_GLYPH_METRICS gm;
-      if (!c->isNewline && !c->isSoftHyphen && ch != 0x200b &&
-          SUCCEEDED(IDWriteFontFace_GetGlyphIndices(face, &ch, 1, &glyph)) &&
-          SUCCEEDED(
-              IDWriteFontFace_GetDesignGlyphMetrics(face, &glyph, 1, &gm, FALSE))) {
-        c->width = gm.advanceWidth * unit;
+      FLOAT em = dl_get(self, DL_SIZE, start, NULL).size;
+      cell->ascent = em * .95f;
+      cell->descent = em * .25f;
+      c->width = c->isNewline ? 0 : dl_advance(ch, em);
+      if (face && fm.designUnitsPerEm) {
+        FLOAT unit = em / fm.designUnitsPerEm;
+        cell->ascent = fm.ascent * unit;
+        cell->descent = fm.descent * unit;
+        UINT16 glyph;
+        DWRITE_GLYPH_METRICS gm;
+        if (!c->isNewline && !c->isSoftHyphen && ch != 0x200b &&
+            SUCCEEDED(IDWriteFontFace_GetGlyphIndices(face, &ch, 1, &glyph)) &&
+            SUCCEEDED(
+                IDWriteFontFace_GetDesignGlyphMetrics(face, &glyph, 1, &gm, FALSE))) {
+          c->width = gm.advanceWidth * unit;
+          cell->glyph = glyph;
+          cell->ink = (DWRITE_OVERHANG_METRICS){
+              gm.leftSideBearing * unit,
+              (gm.topSideBearing - gm.verticalOriginY) * unit,
+              ((FLOAT)gm.advanceWidth - gm.rightSideBearing) * unit,
+              ((FLOAT)gm.advanceHeight - gm.verticalOriginY - gm.bottomSideBearing) *
+                  unit};
+        }
       }
+      if (l->scale > 0) {
+        c->width = floorf(c->width * l->scale + .5f) / l->scale;
+      }
+      cell->hit = (DWRITE_HIT_TEST_METRICS){
+          start,    c->length, 0,   0,
+          c->width, 0,         rtl, !dl_get(self, DL_INLINE, start, NULL).object,
+          FALSE};
     }
-    if (l->scale > 0) {
-      c->width = floorf(c->width * l->scale + .5f) / l->scale;
-    }
-    cell->hit = (DWRITE_HIT_TEST_METRICS){
-        start,    c->length, 0,   0,
-        c->width, 0,         rtl, !dl_get(self, DL_INLINE, start, NULL).object,
-        FALSE};
     if (!c->isWhitespace) {
       word += c->width;
     }
@@ -427,7 +472,10 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
     while (end < g->count) {
       DwCell *cell = &g->cells[end];
       DWRITE_CLUSTER_METRICS *c = &cell->metric;
-      if (l->text[cell->hit.textPosition] == '\t' && f->tab > 0) {
+      if (cell->breakBefore && end > first) {
+        break;
+      }
+      if (!cell->object && l->text[cell->hit.textPosition] == '\t' && f->tab > 0) {
         c->width = f->tab - fmodf(x, f->tab);
       }
       if (f->wrapping != DWRITE_WORD_WRAPPING_NO_WRAP && end > first &&
@@ -442,7 +490,7 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
       if (c->canWrapLineAfter) {
         br = end;
       }
-      if (c->isNewline) {
+      if (c->isNewline || cell->breakAfter) {
         break;
       }
     }
@@ -666,21 +714,213 @@ D2D_API HRESULT dl_HitTestTextRange(IDWriteTextLayout *self, UINT32 pos, UINT32 
 
 #undef DL_MEASURE
 
+/* Each run stops at a formatting, effect, decoration or line boundary. */
+D2D_API HRESULT dl_draw_run(IDWriteTextLayout *self, void *ctx,
+                            IDWriteTextRenderer *renderer, DwCell *cells, UINT32 *index,
+                            UINT32 end, FLOAT x, FLOAT y) {
+  DwLayout *layout = (DwLayout *)self;
+  UINT32 first = *index, pos = cells[first].hit.textPosition;
+  DWRITE_TEXT_RANGE range;
+  IDWriteFontFace *face = dl_face(self, pos, &range);
+  if (!face) {
+    return E_NOTIMPL;
+  }
+  UINT32 limit = range.startPosition + range.length;
+  DwProperty boundaries[] = {DL_UNDERLINE, DL_STRIKE, DL_EFFECT};
+  for (unsigned i = 0; i < 3; i++) {
+    DwSpan *s = dl_find(&layout->spans[boundaries[i]], pos);
+    if (s->next && s->next->start < limit) {
+      limit = s->next->start;
+    }
+  }
+  UINT32 stop = first + 1;
+  while (stop < end && stop - first < UINT16_MAX && !cells[stop].metric.isNewline &&
+         !cells[stop].object && cells[stop].hit.textPosition < limit) {
+    stop++;
+  }
+  UINT32 count = stop - first,
+         length = cells[stop - 1].hit.textPosition + cells[stop - 1].hit.length - pos;
+  UINT16 *ids = calloc(count, sizeof *ids), *map = calloc(length, sizeof *map);
+  FLOAT *advances = calloc(count, sizeof *advances);
+  DWRITE_GLYPH_OFFSET *offsets = calloc(count, sizeof *offsets);
+  HRESULT hr = E_OUTOFMEMORY;
+  if (ids && map && advances && offsets) {
+    FLOAT width = 0;
+    for (UINT32 i = 0; i < count; i++) {
+      DwCell *cell = &cells[first + i];
+      ids[i] = cell->glyph;
+      advances[i] = cell->metric.width;
+      width += advances[i];
+      for (UINT32 j = 0; j < cell->hit.length; j++) {
+        map[cell->hit.textPosition - pos + j] = (UINT16)i;
+      }
+    }
+    FLOAT em = dl_get(self, DL_SIZE, pos, NULL).size;
+    IUnknown *effect = dl_get(self, DL_EFFECT, pos, NULL).object;
+    BOOL under = dl_get(self, DL_UNDERLINE, pos, NULL).number != 0,
+         strike = dl_get(self, DL_STRIKE, pos, NULL).number != 0;
+    WCHAR *locale = dw_wide_copy(dl_get(self, DL_LOCALE, pos, NULL).name);
+    if (locale) {
+      if (effect) {
+        IUnknown_AddRef(effect);
+      }
+      DWRITE_GLYPH_RUN run = {face,     em,      count, ids,
+                              advances, offsets, FALSE, cells[first].hit.bidiLevel};
+      DWRITE_GLYPH_RUN_DESCRIPTION desc = {locale, layout->text + pos, length, map,
+                                           pos};
+      hr = IDWriteTextRenderer_DrawGlyphRun(renderer, ctx, x, y, layout->mode, &run,
+                                            &desc, effect);
+      if (SUCCEEDED(hr) && (under || strike)) {
+        DWRITE_FONT_METRICS fm;
+        IDWriteFontFace_GetMetrics(face, &fm);
+        FLOAT unit = fm.designUnitsPerEm ? em / fm.designUnitsPerEm : 0;
+        if (under) {
+          DWRITE_UNDERLINE u = {width,
+                                fm.underlineThickness * unit,
+                                -fm.underlinePosition * unit,
+                                (fm.ascent + fm.descent) * unit,
+                                layout->format.reading,
+                                layout->format.flow,
+                                locale,
+                                layout->mode};
+          hr = IDWriteTextRenderer_DrawUnderline(renderer, ctx, x, y, &u, effect);
+        }
+        if (SUCCEEDED(hr) && strike) {
+          DWRITE_STRIKETHROUGH s = {width,
+                                    fm.strikethroughThickness * unit,
+                                    -fm.strikethroughPosition * unit,
+                                    layout->format.reading,
+                                    layout->format.flow,
+                                    locale,
+                                    layout->mode};
+          hr = IDWriteTextRenderer_DrawStrikethrough(renderer, ctx, x, y, &s, effect);
+        }
+      }
+      if (effect) {
+        IUnknown_Release(effect);
+      }
+      free(locale);
+    }
+  }
+  free(ids);
+  free(map);
+  free(advances);
+  free(offsets);
+  IDWriteFontFace_Release(face);
+  *index = stop;
+  return hr;
+}
+
 D2D_API HRESULT dl_Draw(IDWriteTextLayout *self, void *ctx,
                         IDWriteTextRenderer *renderer, FLOAT x, FLOAT y) {
-  (void)self;
-  (void)ctx;
-  (void)renderer;
-  (void)x;
-  (void)y;
-  return E_NOTIMPL;
+  if (!renderer) {
+    return E_INVALIDARG;
+  }
+  BOOL disabled = FALSE;
+  HRESULT hr = IDWriteTextRenderer_IsPixelSnappingDisabled(renderer, ctx, &disabled);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  FLOAT scale = 0, translation = 0;
+  if (!disabled) {
+    DWRITE_MATRIX m;
+    FLOAT dpi;
+    hr = IDWriteTextRenderer_GetCurrentTransform(renderer, ctx, &m);
+    if (FAILED(hr)) {
+      return hr;
+    }
+    hr = IDWriteTextRenderer_GetPixelsPerDip(renderer, ctx, &dpi);
+    if (FAILED(hr)) {
+      return hr;
+    }
+    if (m.m12 == 0 && m.m21 == 0) {
+      scale = m.m22 * dpi;
+      translation = m.dy * dpi;
+    } else if (m.m11 == 0 && m.m22 == 0) {
+      scale = m.m21 * dpi;
+      translation = m.dx * dpi;
+    }
+  }
+  DwGeometry g;
+  hr = dl_geometry(self, &g);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  for (UINT32 j = 0; j < g.metrics.lineCount && SUCCEEDED(hr); j++) {
+    DwRow *row = &g.rows[j];
+    FLOAT baseline = y + row->top + row->metric.baseline;
+    if (scale != 0) {
+      baseline = (floorf(baseline * scale + translation + .5f) - translation) / scale;
+    }
+    for (UINT32 i = row->first; i < row->end && SUCCEEDED(hr);) {
+      DwCell *cell = &g.cells[i];
+      FLOAT origin = x + cell->hit.left + (cell->hit.bidiLevel ? cell->hit.width : 0);
+      if (cell->object) {
+        IUnknown *effect = dl_get(self, DL_EFFECT, cell->hit.textPosition, NULL).object;
+        hr = IDWriteTextRenderer_DrawInlineObject(renderer, ctx, origin,
+                                                  baseline - cell->ascent, cell->object,
+                                                  FALSE, cell->hit.bidiLevel, effect);
+        i++;
+      } else if (cell->metric.isNewline) {
+        i++;
+      } else {
+        hr = dl_draw_run(self, ctx, renderer, g.cells, &i, row->end, origin, baseline);
+      }
+    }
+  }
+  dl_free_geometry(&g);
+  return hr;
 }
 
 D2D_API HRESULT dl_GetOverhangMetrics(IDWriteTextLayout *self,
                                       DWRITE_OVERHANG_METRICS *out) {
-  (void)self;
-  (void)out;
-  return E_NOTIMPL;
+  if (!out) {
+    return E_POINTER;
+  }
+  DwGeometry g;
+  HRESULT hr = dl_geometry(self, &g);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  *out = (DWRITE_OVERHANG_METRICS){0};
+  BOOL any = FALSE;
+  for (UINT32 j = 0; j < g.metrics.lineCount; j++) {
+    DwRow *row = &g.rows[j];
+    FLOAT baseline = row->top + row->metric.baseline;
+    for (UINT32 i = row->first; i < row->end; i++) {
+      DwCell *cell = &g.cells[i];
+      DWRITE_OVERHANG_METRICS ink = cell->ink;
+      if (cell->object) {
+        DWRITE_OVERHANG_METRICS o = {0};
+        IDWriteInlineObject_GetOverhangMetrics(cell->object, &o);
+        ink = (DWRITE_OVERHANG_METRICS){-o.left, -cell->ascent - o.top,
+                                        cell->metric.width + o.right,
+                                        cell->descent + o.bottom};
+      }
+      if (ink.right <= ink.left || ink.bottom <= ink.top) {
+        continue;
+      }
+      FLOAT left = -(cell->hit.left + ink.left),
+            right = cell->hit.left + ink.right - g.metrics.layoutWidth,
+            top = -(baseline + ink.top),
+            bottom = baseline + ink.bottom - g.metrics.layoutHeight;
+      if (!any || left > out->left) {
+        out->left = left;
+      }
+      if (!any || right > out->right) {
+        out->right = right;
+      }
+      if (!any || top > out->top) {
+        out->top = top;
+      }
+      if (!any || bottom > out->bottom) {
+        out->bottom = bottom;
+      }
+      any = TRUE;
+    }
+  }
+  dl_free_geometry(&g);
+  return S_OK;
 }
 
 D2D_API HRESULT dl_base_QueryInterface(IDWriteTextLayout *self, REFIID a, void **b) {
@@ -1162,8 +1402,113 @@ D2D_API HRESULT dw_create_gdi_layout(IDWriteFactory *factory, const WCHAR *text,
   HRESULT hr = dw_create_layout(factory, text, length, format, width, height, out);
   if (SUCCEEDED(hr)) {
     FLOAT scale = transform ? hypotf(transform->m11, transform->m12) : 1;
+    ((DwLayout *)*out)->mode =
+        natural ? DWRITE_MEASURING_MODE_GDI_NATURAL : DWRITE_MEASURING_MODE_GDI_CLASSIC;
     ((DwLayout *)*out)->scale = natural ? 0 : ppdip * scale;
   }
   return hr;
+}
+
+/* The sign owns a one-character layout, independent of subsequent format edits. */
+typedef struct {
+  D2dObject base;
+  IDWriteTextLayout *layout;
+} DwEllipsis;
+
+D2D_API void dl_sign_destroy(void *self) {
+  DwEllipsis *sign = self;
+  if (sign->layout) {
+    IDWriteTextLayout_Release(sign->layout);
+  }
+}
+
+D2D_API HRESULT dl_sign_query(IDWriteInlineObject *s, REFIID id, void **out) {
+  return d2d_query(s, id, out);
+}
+
+D2D_API ULONG dl_sign_add(IDWriteInlineObject *s) {
+  return d2d_add_ref(s);
+}
+
+D2D_API ULONG dl_sign_release(IDWriteInlineObject *s) {
+  return d2d_release(s);
+}
+
+D2D_API HRESULT dl_sign_draw(IDWriteInlineObject *s, void *ctx,
+                             IDWriteTextRenderer *renderer, FLOAT x, FLOAT y,
+                             BOOL sideways, BOOL rtl, IUnknown *effect) {
+  if (sideways) {
+    return E_NOTIMPL;
+  }
+  IDWriteTextLayout *l = ((DwEllipsis *)s)->layout;
+  DWRITE_TEXT_RANGE r = {0, 1};
+  HRESULT hr = dl_SetDrawingEffect(l, effect, r);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  dl_base_SetReadingDirection(l, rtl ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
+                                     : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+  hr = dl_Draw(l, ctx, renderer, x, y);
+  dl_SetDrawingEffect(l, NULL, r);
+  return hr;
+}
+
+D2D_API HRESULT dl_sign_metrics(IDWriteInlineObject *s,
+                                DWRITE_INLINE_OBJECT_METRICS *out) {
+  if (!out) {
+    return E_POINTER;
+  }
+  DWRITE_TEXT_METRICS m;
+  HRESULT hr = dl_GetMetrics(((DwEllipsis *)s)->layout, &m);
+  if (SUCCEEDED(hr)) {
+    *out = (DWRITE_INLINE_OBJECT_METRICS){m.width, 0, 0, FALSE};
+  }
+  return hr;
+}
+
+D2D_API HRESULT dl_sign_overhang(IDWriteInlineObject *s, DWRITE_OVERHANG_METRICS *out) {
+  return dl_GetOverhangMetrics(((DwEllipsis *)s)->layout, out);
+}
+
+D2D_API HRESULT dl_sign_break(IDWriteInlineObject *s, DWRITE_BREAK_CONDITION *before,
+                              DWRITE_BREAK_CONDITION *after) {
+  (void)s;
+  if (!before || !after) {
+    return E_POINTER;
+  }
+  *before = *after = DWRITE_BREAK_CONDITION_NEUTRAL;
+  return S_OK;
+}
+
+D2D_API HRESULT dw_create_ellipsis(IDWriteFactory *factory, IDWriteTextFormat *format,
+                                   IDWriteInlineObject **out) {
+  static const IDWriteInlineObjectVtbl methods = {
+      dl_sign_query,   dl_sign_add,      dl_sign_release, dl_sign_draw,
+      dl_sign_metrics, dl_sign_overhang, dl_sign_break};
+  static const IID *const ids[] = {&IID_IDWriteInlineObject, NULL};
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (!format) {
+    return E_INVALIDARG;
+  }
+  DwEllipsis *s = d2d_object(sizeof *s, &methods, ids);
+  if (!s) {
+    return E_OUTOFMEMORY;
+  }
+  s->base.destroy = dl_sign_destroy;
+  WCHAR ellipsis = 0x2026;
+  HRESULT hr = dw_create_layout(factory, &ellipsis, 1, format, 0, 0, &s->layout);
+  if (FAILED(hr)) {
+    d2d_release(s);
+    return hr;
+  }
+  DwTextFormat *f = &((DwLayout *)s->layout)->format;
+  f->alignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+  f->paragraph = DWRITE_PARAGRAPH_ALIGNMENT_NEAR;
+  f->wrapping = DWRITE_WORD_WRAPPING_NO_WRAP;
+  *out = (IDWriteInlineObject *)s;
+  return S_OK;
 }
 #endif
