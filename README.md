@@ -55,12 +55,24 @@ same pixel storage. Bitmap and gradient brushes, graphics opacity masks and
 nested layers support offscreen composition. Each active layer uses a full-size
 intermediate surface and an additional surface for optional masks. ClearType
 layer initialization and text opacity masks are unsupported.
-DirectWrite includes text formats, trimming, typography, number substitution,
-rendering parameters and local TrueType files. Font faces use the shared
-`ziran/raster` TrueType parser for character maps, metrics and outlines.
-Sideways glyph metrics, font collections in TTC files and physical monitor
-settings are unsupported. Methods return or record failure where Direct2D does; see the
-[coverage suite](https://ziran-lang.org/coverage/direct2d) for what is measured.
+Path sinks, groups and meshes use the same polygon rasterizer. Widening a
+primitive uses its closed contours. A general path still uses separate edge
+strokes. Stroke resources retain caps, joins and dash patterns. Drawing with
+custom dashes and joins is incomplete.
+
+DirectWrite supports local TrueType files, custom collections, family matching,
+range formatting, hit testing, text renderer callbacks and glyph masks.
+The implementation shares `ziran/raster` for TrueType parsing, metrics, curve
+flattening and mask coverage. The text analyzer handles simple cmap runs and
+plain bidirectional paragraphs. Complex shaping, full Unicode line breaking,
+sideways glyphs, TTC collections and system font discovery remain unsupported.
+The portable `HDC` is an in-memory 32-bit bitmap context. The owning bitmap
+render target must outlive a binding to that context. No native window,
+external HDC or DXGI surface is imported by this backend.
+
+The [coverage suite](https://ziran-lang.org/coverage/direct2d) checks individual
+operations and declarations. A declaration comparison checks the C interface
+and does not imply full implementation or Windows binary compatibility.
 
 On Windows, a native C compiler uses the system Direct2D, DirectWrite and WIC
 instead: include `d2d1.h` from this directory by path and keep the directory off

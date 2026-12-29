@@ -243,6 +243,10 @@ D2D_API int d2d_path_polygon(D2dPolygon *out, D2dGeometry *g,
   if (!width) {
     return d2d_flatten(out, g, m, tol, 1);
   }
+  /* Preserve primitive joins and the reverse winding of the inside edge. */
+  if (!g->path && !g->local) {
+    return d2d_outline(out, &g->shape, m ? m : &d2d_identity, 1, width, 1);
+  }
   D2dPolygon p = {0};
   int ok = d2d_flatten(&p, g, NULL, tol, 0), start = 0;
   if (!m) {
