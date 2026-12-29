@@ -126,6 +126,8 @@ static const ID2D1BitmapVtbl d2d_bitmap_methods = {
     d2d_bitmap_size,  d2d_bitmap_pixels,  d2d_bitmap_format,  d2d_bitmap_dpi,
     d2d_bitmap_copy,  d2d_copy_target,    d2d_bitmap_upload};
 
+#define D2D_MAX_BITMAP_SIZE 16384u
+
 D2D_API HRESULT d2d_create_bitmap(ID2D1RenderTarget *t, D2D1_SIZE_U size,
                                   const void *data, UINT32 pitch,
                                   const D2D1_BITMAP_PROPERTIES *props,
@@ -136,6 +138,9 @@ D2D_API HRESULT d2d_create_bitmap(ID2D1RenderTarget *t, D2D1_SIZE_U size,
   *out = NULL;
   if (!props || !size.width || !size.height || size.width > 0x3fffffffU / size.height) {
     return E_INVALIDARG;
+  }
+  if (size.width > D2D_MAX_BITMAP_SIZE || size.height > D2D_MAX_BITMAP_SIZE) {
+    return (HRESULT)0x8899001d; /* D2DERR_EXCEEDS_MAX_BITMAP_SIZE */
   }
   D2D1_BITMAP_PROPERTIES p = *props;
   if (!p.pixelFormat.format) {

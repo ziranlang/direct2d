@@ -1128,7 +1128,12 @@ typedef struct ID2D1RenderTargetVtbl {
   HRESULT (*GetBitmap)(ID2D1BitmapRenderTarget *, ID2D1Bitmap **);
   HRESULT (*CreateMesh)(ID2D1RenderTarget *, ID2D1Mesh **);
   void (*FillMesh)(ID2D1RenderTarget *, ID2D1Mesh *, ID2D1Brush *);
+  UINT32 (*GetMaximumBitmapSize)(ID2D1RenderTarget *);
+  BOOL (*IsSupported)(ID2D1RenderTarget *, const D2D1_RENDER_TARGET_PROPERTIES *);
 } ID2D1RenderTargetVtbl;
+
+#define ID2D1RenderTarget_GetMaximumBitmapSize(t) (t)->lpVtbl->GetMaximumBitmapSize(t)
+#define ID2D1RenderTarget_IsSupported(t, p) (t)->lpVtbl->IsSupported(t, p)
 
 #define ID2D1Bitmap_CopyFromRenderTarget(t, p, r, s)                                   \
   (t)->lpVtbl->CopyFromRenderTarget(t, p, r, s)
@@ -1174,6 +1179,8 @@ typedef struct ID2D1FactoryVtbl {
   HRESULT (*CreatePathGeometry)(ID2D1Factory *, ID2D1PathGeometry **);
   HRESULT (*CreateGeometryGroup)(ID2D1Factory *, D2D1_FILL_MODE, ID2D1Geometry **,
                                  UINT32, ID2D1GeometryGroup **);
+  HRESULT (*CreateStrokeStyle)(ID2D1Factory *, const D2D1_STROKE_STYLE_PROPERTIES *,
+                               const FLOAT *, UINT32, ID2D1StrokeStyle **);
 } ID2D1FactoryVtbl;
 
 struct ID2D1Factory {
@@ -1738,6 +1745,7 @@ D2D_API HRESULT d2d_factory_transformed(ID2D1Factory *f, ID2D1Geometry *source,
 }
 
 #include "state.h"
+#include "strokes.h"
 
 /* Render targets. */
 D2D_API D2dTarget *d2d_target(ID2D1RenderTarget *t) {
@@ -2380,6 +2388,24 @@ D2D_API HRESULT d2d_flush(ID2D1RenderTarget *self, D2D1_TAG *a, D2D1_TAG *b) {
   return hr;
 }
 
+D2D_API UINT32 d2d_max_bitmap(ID2D1RenderTarget *t) {
+  (void)t;
+  return D2D_MAX_BITMAP_SIZE;
+}
+
+D2D_API BOOL d2d_supported(ID2D1RenderTarget *t,
+                           const D2D1_RENDER_TARGET_PROPERTIES *p) {
+  (void)t;
+  return p &&
+         (p->type == D2D1_RENDER_TARGET_TYPE_DEFAULT ||
+          p->type == D2D1_RENDER_TARGET_TYPE_SOFTWARE) &&
+         (p->pixelFormat.format == DXGI_FORMAT_UNKNOWN ||
+          p->pixelFormat.format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
+         (p->pixelFormat.alphaMode == D2D1_ALPHA_MODE_UNKNOWN ||
+          p->pixelFormat.alphaMode == D2D1_ALPHA_MODE_PREMULTIPLIED ||
+          p->pixelFormat.alphaMode == D2D1_ALPHA_MODE_IGNORE);
+}
+
 static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_add_ref,
                                                          d2d_target_release,
@@ -2432,7 +2458,9 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_flush,
                                                          d2d_get_bitmap,
                                                          d2d_create_mesh,
-                                                         d2d_fill_mesh};
+                                                         d2d_fill_mesh,
+                                                         d2d_max_bitmap,
+                                                         d2d_supported};
 static const IID *const d2d_target_iids[] = {&IID_ID2D1Resource, &IID_ID2D1RenderTarget,
                                              NULL};
 
@@ -2522,10 +2550,7 @@ D2D_API HRESULT d2d_factory_wic_target(ID2D1Factory *self, IWICBitmap *bitmap,
     return E_INVALIDARG;
   }
   *out = NULL;
-  if (p->type == D2D1_RENDER_TARGET_TYPE_HARDWARE ||
-      (p->pixelFormat.format != DXGI_FORMAT_UNKNOWN &&
-       p->pixelFormat.format != DXGI_FORMAT_B8G8R8A8_UNORM) ||
-      p->pixelFormat.alphaMode == D2D1_ALPHA_MODE_STRAIGHT) {
+  if (!d2d_supported(NULL, p)) {
     return (HRESULT)0x88982F80; /* D2DERR_UNSUPPORTED_PIXEL_FORMAT */
   }
   D2dTarget *t =
@@ -2552,7 +2577,7 @@ static const ID2D1FactoryVtbl d2d_factory_methods = {
     d2d_factory_reload,  d2d_factory_dpi,        d2d_factory_rectangle,
     d2d_factory_rounded, d2d_factory_ellipse,    d2d_factory_transformed,
     d2d_factory_block,   d2d_factory_wic_target, d2d_create_path,
-    d2d_create_group};
+    d2d_create_group,    d2d_create_style};
 static const IID *const d2d_factory_iids[] = {&IID_ID2D1Factory, NULL};
 
 D2D_API HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE type, REFIID riid,
