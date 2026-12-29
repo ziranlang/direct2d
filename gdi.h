@@ -16,9 +16,20 @@ typedef struct {
   WCHAR lfFaceName[LF_FACESIZE];
 } LOGFONTW;
 
+#define DWRITE_E_NOFONT ((HRESULT)0x88985002)
+
+typedef struct DgFontHandle {
+  LOGFONTW description;
+  UINT32 selections;
+} *HFONT;
+
+typedef void *HGDIOBJ;
+
 typedef struct DwMemoryDC {
   SIZE size;
   BYTE *pixels;
+  HFONT selected;
+  IDWriteFontFace *face;
 } DwMemoryDC;
 
 typedef DwMemoryDC *HDC;
@@ -63,7 +74,15 @@ typedef struct IDWriteGdiInteropVtbl {
                                       LOGFONTW *);
   HRESULT (*CreateBitmapRenderTarget)(IDWriteGdiInterop *, HDC, UINT32, UINT32,
                                       IDWriteBitmapRenderTarget **);
+  HRESULT (*CreateFontFromLOGFONT)(IDWriteGdiInterop *, const LOGFONTW *,
+                                   IDWriteFont **);
+  HRESULT (*CreateFontFaceFromHdc)(IDWriteGdiInterop *, HDC, IDWriteFontFace **);
 } IDWriteGdiInteropVtbl;
+
+#define IDWriteGdiInterop_CreateFontFromLOGFONT(self, a, b)                            \
+  (self)->lpVtbl->CreateFontFromLOGFONT(self, a, b)
+#define IDWriteGdiInterop_CreateFontFaceFromHdc(self, a, b)                            \
+  (self)->lpVtbl->CreateFontFaceFromHdc(self, a, b)
 
 #define IDWriteGdiInterop_QueryInterface(self, a, b)                                   \
   (self)->lpVtbl->QueryInterface(self, a, b)
@@ -75,6 +94,118 @@ typedef struct IDWriteGdiInteropVtbl {
   (self)->lpVtbl->ConvertFontFaceToLOGFONT(self, a, b)
 #define IDWriteGdiInterop_CreateBitmapRenderTarget(self, a, b, c, d)                   \
   (self)->lpVtbl->CreateBitmapRenderTarget(self, a, b, c, d)
+
+D2D_API HRESULT dg_from_logfont(IDWriteGdiInterop *interop, const LOGFONTW *lf,
+                                IDWriteFont **out) {
+  (void)interop;
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (!lf) {
+    return E_INVALIDARG;
+  }
+  WCHAR name[LF_FACESIZE + 1];
+  memcpy(name, lf->lfFaceName, sizeof lf->lfFaceName);
+  name[LF_FACESIZE] = 0;
+  IDWriteFontCollection *collection = NULL;
+  HRESULT hr = dw_system_collection(NULL, &collection, FALSE);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  UINT32 index;
+  BOOL found;
+  hr = IDWriteFontCollection_FindFamilyName(collection, name, &index, &found);
+  if (SUCCEEDED(hr) && !found) {
+    hr = DWRITE_E_NOFONT;
+  }
+  if (SUCCEEDED(hr)) {
+    IDWriteFontFamily *family = NULL;
+    hr = IDWriteFontCollection_GetFontFamily(collection, index, &family);
+    if (SUCCEEDED(hr)) {
+      int weight = lf->lfWeight <= 0 ? 400 : lf->lfWeight > 999 ? 999 : lf->lfWeight;
+      hr = IDWriteFontFamily_GetFirstMatchingFont(
+          family, (DWRITE_FONT_WEIGHT)weight, DWRITE_FONT_STRETCH_NORMAL,
+          lf->lfItalic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, out);
+      IDWriteFontFamily_Release(family);
+    }
+  }
+  IDWriteFontCollection_Release(collection);
+  return hr;
+}
+
+D2D_API HFONT CreateFontIndirectW(const LOGFONTW *lf) {
+  if (!lf) {
+    return NULL;
+  }
+  HFONT font = (HFONT)calloc(1, sizeof *font);
+  if (font) {
+    font->description = *lf;
+  }
+  return font;
+}
+
+D2D_API BOOL DeleteObject(HGDIOBJ object) {
+  HFONT font = (HFONT)object;
+  if (!font || font->selections) {
+    return FALSE;
+  }
+  free(font);
+  return TRUE;
+}
+
+D2D_API void dg_deselect(HDC dc) {
+  if (dc->selected) {
+    dc->selected->selections--;
+    IDWriteFontFace_Release(dc->face);
+    dc->selected = NULL;
+    dc->face = NULL;
+  }
+}
+
+/* Resolve the physical face at selection time. A font resource may be
+ * removed before DirectWrite asks the memory DC for its selected face. */
+D2D_API HGDIOBJ SelectObject(HDC dc, HGDIOBJ object) {
+  if (!dc) {
+    return NULL;
+  }
+  HFONT selected = (HFONT)object;
+  HFONT old = dc->selected;
+  IDWriteFontFace *face = NULL;
+  if (selected) {
+    IDWriteFont *font = NULL;
+    if (FAILED(dg_from_logfont(NULL, &selected->description, &font))) {
+      return NULL;
+    }
+    HRESULT hr = IDWriteFont_CreateFontFace(font, &face);
+    IDWriteFont_Release(font);
+    if (FAILED(hr)) {
+      return NULL;
+    }
+    selected->selections++;
+  }
+  dg_deselect(dc);
+  dc->selected = selected;
+  dc->face = face;
+  return old;
+}
+
+D2D_API HRESULT dg_from_dc(IDWriteGdiInterop *interop, HDC dc, IDWriteFontFace **out) {
+  (void)interop;
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  if (!dc) {
+    return E_INVALIDARG;
+  }
+  if (!dc->face) {
+    return DWRITE_E_NOFONT;
+  }
+  IDWriteFontFace_AddRef(dc->face);
+  *out = dc->face;
+  return S_OK;
+}
 
 D2D_API BYTE *dg_pixel(HDC dc, int x, int y) {
   if (!dc || x < 0 || y < 0 || x >= dc->size.cx || y >= dc->size.cy) {
@@ -108,7 +239,9 @@ typedef struct {
 } DgBitmap;
 
 D2D_API void dg_destroy(void *self) {
-  free(((DgBitmap *)self)->dc.pixels);
+  HDC dc = &((DgBitmap *)self)->dc;
+  dg_deselect(dc);
+  free(dc->pixels);
 }
 
 D2D_API HDC dg_dc(IDWriteBitmapRenderTarget *t) {
@@ -278,14 +411,14 @@ D2D_API HRESULT dg_font(IDWriteGdiInterop *g, IDWriteFont *font, LOGFONTW *lf,
   if (SUCCEEDED(hr)) {
     lf->lfWeight = IDWriteFont_GetWeight(font);
     lf->lfItalic = IDWriteFont_GetStyle(font) != DWRITE_FONT_STYLE_NORMAL;
-    *system = FALSE;
+    *system = font->lpVtbl == &dw_font_methods && ((DwFont *)font)->owner->system;
   }
   return hr;
 }
 DW_OBJECT(IDWriteGdiInterop, dg_interop)
 static const IDWriteGdiInteropVtbl dg_interop_methods = {
     dg_interop_query, dg_interop_add_ref, dg_interop_release, dg_font,
-    dg_face,          dg_create};
+    dg_face,          dg_create,          dg_from_logfont,    dg_from_dc};
 
 D2D_API HRESULT dw_get_gdi(IDWriteFactory *f, IDWriteGdiInterop **out) {
   (void)f;

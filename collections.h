@@ -464,6 +464,7 @@ typedef struct {
   DwStrings **names;
   UINT32 families, count;
   DwVariant *variants;
+  BOOL system;
 } DwCollection;
 
 typedef struct {
@@ -953,6 +954,116 @@ D2D_API HRESULT dw_custom_collection(IDWriteFactory *f, IDWriteFontCollectionLoa
     }
   }
   IDWriteFontFileEnumerator_Release(it);
+  if (SUCCEEDED(hr)) {
+    hr = dw_variants(c);
+  }
+  if (FAILED(hr)) {
+    d2d_release(c);
+    return hr;
+  }
+  *out = (IDWriteFontCollection *)c;
+  return S_OK;
+}
+
+/* A host installs the TrueType resources available to this image. Keep the
+ * physical faces alive independently of each immutable collection snapshot. */
+typedef struct DwInstalledFont {
+  struct DwInstalledFont *next;
+  WCHAR *path;
+  IDWriteFontFace *face;
+  UINT32 registrations;
+} DwInstalledFont;
+
+static DwInstalledFont *dw_installed;
+
+D2D_API DwInstalledFont **dw_installed_slot(const WCHAR *path) {
+  DwInstalledFont **slot = &dw_installed;
+  while (*slot && !dw_equal_name((*slot)->path, path)) {
+    slot = &(*slot)->next;
+  }
+  return slot;
+}
+
+D2D_API int AddFontResourceW(const WCHAR *path) {
+  if (!path || !*path) {
+    return 0;
+  }
+  DwInstalledFont **slot = dw_installed_slot(path);
+  if (*slot) {
+    if ((*slot)->registrations == 0xffffffffu) {
+      return 0;
+    }
+    (*slot)->registrations++;
+    return 1;
+  }
+  IDWriteFontFile *file = NULL;
+  if (FAILED(dw_local_file(NULL, path, NULL, &file))) {
+    return 0;
+  }
+  IDWriteFontFace *face = NULL;
+  HRESULT hr = dw_create_face(NULL, DWRITE_FONT_FACE_TYPE_TRUETYPE, 1, &file, 0,
+                              DWRITE_FONT_SIMULATIONS_NONE, &face);
+  IDWriteFontFile_Release(file);
+  if (FAILED(hr)) {
+    return 0;
+  }
+  size_t bytes = (d2d_wide_length(path) + 1) * sizeof(WCHAR);
+  DwInstalledFont *entry = (DwInstalledFont *)calloc(1, sizeof *entry);
+  if (entry) {
+    entry->path = (WCHAR *)malloc(bytes);
+  }
+  if (!entry || !entry->path) {
+    free(entry);
+    IDWriteFontFace_Release(face);
+    return 0;
+  }
+  memcpy(entry->path, path, bytes);
+  entry->face = face;
+  entry->registrations = 1;
+  *slot = entry;
+  return 1;
+}
+
+D2D_API BOOL RemoveFontResourceW(const WCHAR *path) {
+  if (!path) {
+    return FALSE;
+  }
+  DwInstalledFont **slot = dw_installed_slot(path);
+  DwInstalledFont *entry = *slot;
+  if (!entry) {
+    return FALSE;
+  }
+  if (!--entry->registrations) {
+    *slot = entry->next;
+    IDWriteFontFace_Release(entry->face);
+    free(entry->path);
+    free(entry);
+  }
+  return TRUE;
+}
+
+D2D_API HRESULT dw_system_collection(IDWriteFactory *factory,
+                                     IDWriteFontCollection **out, BOOL update) {
+  (void)factory;
+  (void)update; /* Registered resources are immediately visible. */
+  if (!out) {
+    return E_POINTER;
+  }
+  *out = NULL;
+  DwCollection *c = (DwCollection *)d2d_object(sizeof *c, &dw_fontcollection_methods,
+                                               dw_fontcollection_iids);
+  if (!c) {
+    return E_OUTOFMEMORY;
+  }
+  c->base.destroy = dw_collection_destroy;
+  c->system = TRUE;
+  HRESULT hr = S_OK;
+  for (DwInstalledFont *item = dw_installed; item; item = item->next) {
+    hr = dw_add_face(c, (DwFace *)item->face);
+    if (FAILED(hr)) {
+      break;
+    }
+  }
   if (SUCCEEDED(hr)) {
     hr = dw_variants(c);
   }

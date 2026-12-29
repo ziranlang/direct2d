@@ -30,6 +30,7 @@
       "rendering.h",
       "typography.h",
       "dc.h",
+      "presentation.h",
       "gdi.h",
       "drawtext.h",
       "geometry_sink.h",

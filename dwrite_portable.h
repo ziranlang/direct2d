@@ -197,7 +197,11 @@ typedef struct IDWriteFactoryVtbl {
                                     DWRITE_MEASURING_MODE, FLOAT, FLOAT,
                                     IDWriteGlyphRunAnalysis **);
   HRESULT (*GetGdiInterop)(IDWriteFactory *, IDWriteGdiInterop **);
+  HRESULT (*GetSystemFontCollection)(IDWriteFactory *, IDWriteFontCollection **, BOOL);
 } IDWriteFactoryVtbl;
+
+#define IDWriteFactory_GetSystemFontCollection(self, a, b)                             \
+  (self)->lpVtbl->GetSystemFontCollection(self, a, b)
 
 #define IDWriteFactory_GetGdiInterop(self, a) (self)->lpVtbl->GetGdiInterop(self, a)
 
@@ -617,7 +621,8 @@ static const IDWriteFactoryVtbl dw_factory_methods = {dw_factory_query,
                                                       dw_create_ellipsis,
                                                       dw_create_analyzer,
                                                       dw_create_alpha,
-                                                      dw_get_gdi};
+                                                      dw_get_gdi,
+                                                      dw_system_collection};
 static const IID *const dw_factory_iids[] = {&IID_IDWriteFactory, NULL};
 
 D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,

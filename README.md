@@ -65,10 +65,21 @@ range formatting, hit testing, text renderer callbacks and glyph masks.
 The implementation shares `ziran/raster` for TrueType parsing, metrics, curve
 flattening and mask coverage. The text analyzer handles simple cmap runs and
 plain bidirectional paragraphs. Complex shaping, full Unicode line breaking,
-sideways glyphs, TTC collections and system font discovery remain unsupported.
-The portable `HDC` is an in-memory 32-bit bitmap context. The owning bitmap
-render target must outlive a binding to that context. No native window,
-external HDC or DXGI surface is imported by this backend.
+sideways glyphs, TTC collections and automatic OS font discovery remain unsupported.
+The portable system collection contains the TrueType resources registered by
+`AddFontResourceW` in this image. `RemoveFontResourceW` updates new snapshots.
+`CreateFontFromLOGFONT` resolves a registered family, weight and style. Memory
+DCs keep a selected physical face until deselection. The owning bitmap render
+target must outlive a binding to its DC.
+
+For portable window targets the host passes a `D2dWindow` as `HWND` and keeps
+it alive through target release. The state callback reports occlusion and the
+present callback receives the BGRA frame, stride and presentation options on
+successful `EndDraw`. `Resize` replaces the pixel buffer while retaining DPI.
+`d2d_create_surface` allocates a reference-counted BGRA8 surface with an
+explicit byte stride. The DXGI target writes into that shared storage directly.
+These host interfaces do not import OS handles or GPU textures. Windows builds
+using the system libraries take native HWND and DXGI objects.
 
 The [coverage suite](https://ziran-lang.org/coverage/direct2d) checks individual
 operations and declarations. A declaration comparison checks the C interface

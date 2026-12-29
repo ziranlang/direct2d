@@ -69,6 +69,7 @@ D2D_API HRESULT d2d_dc_present(D2dTarget *t) {
 }
 
 D2D_API void d2d_dc_drop(D2dTarget *t) {
+  dg_deselect(&t->staging);
   free(t->staging.pixels);
   t->staging = (DwMemoryDC){0};
   t->acquired = FALSE;
@@ -95,7 +96,7 @@ D2D_API HRESULT d2d_dc_get(ID2D1GdiInteropRenderTarget *s, D2D1_DC_INITIALIZE_MO
              4 * v.width);
     }
   }
-  t->staging = (DwMemoryDC){{v.width, v.height}, buf};
+  t->staging = (DwMemoryDC){{v.width, v.height}, buf, NULL, NULL};
   t->acquired = TRUE;
   *out = &t->staging;
   return S_OK;

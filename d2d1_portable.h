@@ -1171,7 +1171,29 @@ typedef struct ID2D1RenderTargetVtbl {
                    const D2D1_RECT_F *, ID2D1Brush *, D2D1_DRAW_TEXT_OPTIONS,
                    DWRITE_MEASURING_MODE);
   HRESULT (*BindDC)(ID2D1DCRenderTarget *, HDC, const RECT *);
+  D2D1_WINDOW_STATE (*CheckWindowState)(ID2D1HwndRenderTarget *);
+  HRESULT (*Resize)(ID2D1HwndRenderTarget *, const D2D1_SIZE_U *);
+  HWND (*GetHwnd)(ID2D1HwndRenderTarget *);
 } ID2D1RenderTargetVtbl;
+
+#define ID2D1HwndRenderTarget_GetHwnd(t) (t)->lpVtbl->GetHwnd(t)
+#define ID2D1HwndRenderTarget_Resize(t, s) (t)->lpVtbl->Resize(t, s)
+#define ID2D1HwndRenderTarget_CheckWindowState(t) (t)->lpVtbl->CheckWindowState(t)
+#define ID2D1HwndRenderTarget_Release(t)                                               \
+  ID2D1RenderTarget_Release(((ID2D1RenderTarget *)t))
+#define ID2D1HwndRenderTarget_AddRef(t) (t)->lpVtbl->AddRef((ID2D1RenderTarget *)t)
+#define ID2D1HwndRenderTarget_QueryInterface(t, id, o)                                 \
+  ID2D1RenderTarget_QueryInterface(((ID2D1RenderTarget *)t), id, o)
+#define ID2D1HwndRenderTarget_BeginDraw(t)                                             \
+  ID2D1RenderTarget_BeginDraw(((ID2D1RenderTarget *)t))
+#define ID2D1HwndRenderTarget_EndDraw(t, a, b)                                         \
+  ID2D1RenderTarget_EndDraw(((ID2D1RenderTarget *)t), a, b)
+#define ID2D1HwndRenderTarget_Clear(t, c)                                              \
+  ID2D1RenderTarget_Clear(((ID2D1RenderTarget *)t), c)
+#define ID2D1HwndRenderTarget_GetPixelSize(t)                                          \
+  ID2D1RenderTarget_GetPixelSize((ID2D1RenderTarget *)t)
+#define ID2D1HwndRenderTarget_GetSize(t)                                               \
+  ID2D1RenderTarget_GetSize((ID2D1RenderTarget *)t)
 
 #define ID2D1RenderTarget_QueryInterface(t, id, out)                                   \
   (t)->lpVtbl->QueryInterface(t, id, out)
@@ -1246,7 +1268,19 @@ typedef struct ID2D1FactoryVtbl {
                                const FLOAT *, UINT32, ID2D1StrokeStyle **);
   HRESULT (*CreateDCRenderTarget)(ID2D1Factory *, const D2D1_RENDER_TARGET_PROPERTIES *,
                                   ID2D1DCRenderTarget **);
+  HRESULT (*CreateHwndRenderTarget)(ID2D1Factory *,
+                                    const D2D1_RENDER_TARGET_PROPERTIES *,
+                                    const D2D1_HWND_RENDER_TARGET_PROPERTIES *,
+                                    ID2D1HwndRenderTarget **);
+  HRESULT (*CreateDxgiSurfaceRenderTarget)(ID2D1Factory *, IDXGISurface *,
+                                           const D2D1_RENDER_TARGET_PROPERTIES *,
+                                           ID2D1RenderTarget **);
 } ID2D1FactoryVtbl;
+
+#define ID2D1Factory_CreateHwndRenderTarget(f, p, w, o)                                \
+  (f)->lpVtbl->CreateHwndRenderTarget(f, p, w, o)
+#define ID2D1Factory_CreateDxgiSurfaceRenderTarget(f, s, p, o)                         \
+  (f)->lpVtbl->CreateDxgiSurfaceRenderTarget(f, s, p, o)
 
 #define ID2D1Factory_CreateDCRenderTarget(f, p, out)                                   \
   (f)->lpVtbl->CreateDCRenderTarget(f, p, out)
@@ -1482,6 +1516,9 @@ typedef struct {
   RECT region;
   DwMemoryDC staging;
   D2dInterop interop;
+  D2dWindow *window;
+  D2D1_PRESENT_OPTIONS present_options;
+  IDXGISurface *shared;
 } D2dTarget;
 
 /* SetTags and RestoreDrawingState can change both labels before the caller
@@ -2345,6 +2382,11 @@ D2D_API HRESULT d2d_target_end(ID2D1RenderTarget *self, D2D1_TAG *tag1,
   if (t->bound && SUCCEEDED(t->error)) {
     d2d_target_error(t, d2d_dc_present(t));
   }
+  if (t->window && SUCCEEDED(t->error)) {
+    D2dSurface v = t->surface;
+    d2d_target_error(t, t->window->present(t->window->context, v.pixels, v.width,
+                                           v.height, v.stride, t->present_options));
+  }
   t->drawing = 0;
   return d2d_flush(self, tag1, tag2);
 }
@@ -2393,7 +2435,10 @@ D2D_API void d2d_target_destroy(void *self) {
     d2d_drop_layer(t);
   }
   d2d_dc_drop(t);
-  if (t->dc_target) {
+  if (t->shared) {
+    IDXGISurface_Release(t->shared);
+  }
+  if (t->dc_target || t->window) {
     free(t->surface.pixels);
   }
   d2d_replace_params(&t->params, NULL);
@@ -2507,6 +2552,9 @@ D2D_API BOOL d2d_supported(ID2D1RenderTarget *t,
 }
 
 #include "drawtext.h"
+D2D_API D2D1_WINDOW_STATE d2d_check_window(ID2D1HwndRenderTarget *);
+D2D_API HRESULT d2d_window_resize(ID2D1HwndRenderTarget *, const D2D1_SIZE_U *);
+D2D_API HWND d2d_get_hwnd(ID2D1HwndRenderTarget *);
 static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_add_ref,
                                                          d2d_target_release,
@@ -2565,9 +2613,14 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_text_glyph,
                                                          d2d_text_layout,
                                                          d2d_text,
-                                                         d2d_bind_dc};
+                                                         d2d_bind_dc,
+                                                         d2d_check_window,
+                                                         d2d_window_resize,
+                                                         d2d_get_hwnd};
 static const IID *const d2d_target_iids[] = {&IID_ID2D1Resource, &IID_ID2D1RenderTarget,
                                              NULL};
+
+#include "presentation.h"
 
 /* Factory. */
 D2D_API HRESULT d2d_factory_query(ID2D1Factory *f, REFIID riid, void **o) {
@@ -2708,11 +2761,12 @@ D2D_API HRESULT d2d_create_dc(ID2D1Factory *f, const D2D1_RENDER_TARGET_PROPERTI
 }
 
 static const ID2D1FactoryVtbl d2d_factory_methods = {
-    d2d_factory_query,   d2d_factory_add_ref,    d2d_factory_release,
-    d2d_factory_reload,  d2d_factory_dpi,        d2d_factory_rectangle,
-    d2d_factory_rounded, d2d_factory_ellipse,    d2d_factory_transformed,
-    d2d_factory_block,   d2d_factory_wic_target, d2d_create_path,
-    d2d_create_group,    d2d_create_style,       d2d_create_dc};
+    d2d_factory_query,        d2d_factory_add_ref,      d2d_factory_release,
+    d2d_factory_reload,       d2d_factory_dpi,          d2d_factory_rectangle,
+    d2d_factory_rounded,      d2d_factory_ellipse,      d2d_factory_transformed,
+    d2d_factory_block,        d2d_factory_wic_target,   d2d_create_path,
+    d2d_create_group,         d2d_create_style,         d2d_create_dc,
+    d2d_create_window_target, d2d_create_surface_target};
 static const IID *const d2d_factory_iids[] = {&IID_ID2D1Factory, NULL};
 
 D2D_API HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE type, REFIID riid,

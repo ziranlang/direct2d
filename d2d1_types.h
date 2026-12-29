@@ -37,7 +37,7 @@ static const IID IID_ID2D1GeometrySink = {
 typedef struct ID2D1HwndRenderTarget ID2D1HwndRenderTarget;
 
 struct ID2D1HwndRenderTarget {
-  const struct ID2D1HwndRenderTargetVtbl *lpVtbl;
+  const struct ID2D1RenderTargetVtbl *lpVtbl;
 };
 typedef struct ID2D1Mesh ID2D1Mesh;
 
@@ -211,6 +211,32 @@ typedef struct {
 } D2D1_STROKE_STYLE_PROPERTIES;
 
 typedef void *HWND;
+
+typedef struct {
+  void *context;
+  D2D1_WINDOW_STATE (*state)(void *context);
+  HRESULT (*present)(void *context, const BYTE *pixels, UINT32 width, UINT32 height,
+                     UINT32 stride, D2D1_PRESENT_OPTIONS options);
+} D2dWindow;
+
+typedef struct IDXGISurface {
+  ULONG references;
+  UINT32 width, height, stride;
+  BYTE *pixels;
+} IDXGISurface;
+
+D2D_API ULONG IDXGISurface_AddRef(IDXGISurface *s) {
+  return ++s->references;
+}
+
+D2D_API ULONG IDXGISurface_Release(IDXGISurface *s) {
+  ULONG left = --s->references;
+  if (!left) {
+    free(s->pixels);
+    free(s);
+  }
+  return left;
+}
 
 typedef struct {
   HWND hwnd;
