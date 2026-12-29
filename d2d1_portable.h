@@ -6,6 +6,7 @@
 
 #include "com.h"
 #include "wic.h"
+#include "dwrite_portable.h"
 
 typedef UINT64 D2D1_TAG;
 
@@ -656,6 +657,30 @@ struct ID2D1EllipseGeometry {
   const ID2D1EllipseGeometryVtbl *lpVtbl;
 };
 
+static const IID IID_ID2D1DrawingStateBlock = {
+    0x28506e39, 0xebf6, 0x46a1, {0xbb, 0x47, 0xfd, 0x85, 0x56, 0x5a, 0xb9, 0x57}};
+
+typedef struct {
+  D2D1_ANTIALIAS_MODE antialiasMode;
+  D2D1_TEXT_ANTIALIAS_MODE textAntialiasMode;
+  D2D1_TAG tag1, tag2;
+  D2D1_MATRIX_3X2_F transform;
+} D2D1_DRAWING_STATE_DESCRIPTION;
+typedef struct ID2D1DrawingStateBlock ID2D1DrawingStateBlock;
+
+typedef struct ID2D1DrawingStateBlockVtbl {
+  D2D_RESOURCE_METHODS(ID2D1DrawingStateBlock)
+  void (*GetDescription)(ID2D1DrawingStateBlock *, D2D1_DRAWING_STATE_DESCRIPTION *);
+  void (*SetDescription)(ID2D1DrawingStateBlock *,
+                         const D2D1_DRAWING_STATE_DESCRIPTION *);
+  void (*SetTextRenderingParams)(ID2D1DrawingStateBlock *, IDWriteRenderingParams *);
+  void (*GetTextRenderingParams)(ID2D1DrawingStateBlock *, IDWriteRenderingParams **);
+} ID2D1DrawingStateBlockVtbl;
+
+struct ID2D1DrawingStateBlock {
+  const ID2D1DrawingStateBlockVtbl *lpVtbl;
+};
+
 typedef struct ID2D1RenderTargetVtbl {
   D2D_RESOURCE_METHODS(ID2D1RenderTarget)
   HRESULT (*CreateSolidColorBrush)(ID2D1RenderTarget *This, const D2D1_COLOR_F *color,
@@ -689,6 +714,10 @@ typedef struct ID2D1RenderTargetVtbl {
   D2D1_ANTIALIAS_MODE (*GetAntialiasMode)(ID2D1RenderTarget *This);
   void (*SetTextAntialiasMode)(ID2D1RenderTarget *This, D2D1_TEXT_ANTIALIAS_MODE mode);
   D2D1_TEXT_ANTIALIAS_MODE (*GetTextAntialiasMode)(ID2D1RenderTarget *This);
+  void (*SetTextRenderingParams)(ID2D1RenderTarget *, IDWriteRenderingParams *);
+  void (*GetTextRenderingParams)(ID2D1RenderTarget *, IDWriteRenderingParams **);
+  void (*SaveDrawingState)(ID2D1RenderTarget *, ID2D1DrawingStateBlock *);
+  void (*RestoreDrawingState)(ID2D1RenderTarget *, ID2D1DrawingStateBlock *);
   void (*SetTags)(ID2D1RenderTarget *This, D2D1_TAG tag1, D2D1_TAG tag2);
   void (*GetTags)(ID2D1RenderTarget *This, D2D1_TAG *tag1, D2D1_TAG *tag2);
   void (*PushAxisAlignedClip)(ID2D1RenderTarget *This, const D2D1_RECT_F *rect,
@@ -720,6 +749,10 @@ typedef struct ID2D1FactoryVtbl {
                                             ID2D1RoundedRectangleGeometry **geometry);
   HRESULT (*CreateEllipseGeometry)(ID2D1Factory *This, const D2D1_ELLIPSE *ellipse,
                                    ID2D1EllipseGeometry **geometry);
+  HRESULT (*CreateDrawingStateBlock)(ID2D1Factory *,
+                                     const D2D1_DRAWING_STATE_DESCRIPTION *,
+                                     IDWriteRenderingParams *,
+                                     ID2D1DrawingStateBlock **);
   HRESULT (*CreateWicBitmapRenderTarget)(
       ID2D1Factory *This, IWICBitmap *target,
       const D2D1_RENDER_TARGET_PROPERTIES *properties,
@@ -759,6 +792,26 @@ D2D_API D2D1_SIZE_U ID2D1RenderTarget_GetPixelSize(ID2D1RenderTarget *t) {
 #define ID2D1Factory_QueryInterface(this, A, B)                                        \
   (this)->lpVtbl->QueryInterface(this, A, B)
 #define ID2D1Factory_AddRef(this) (this)->lpVtbl->AddRef(this)
+#define ID2D1Factory_CreateDrawingStateBlock(t, a, b, c)                               \
+  (t)->lpVtbl->CreateDrawingStateBlock(t, a, b, c)
+#define ID2D1RenderTarget_SetTextRenderingParams(t, a)                                 \
+  (t)->lpVtbl->SetTextRenderingParams(t, a)
+#define ID2D1RenderTarget_GetTextRenderingParams(t, a)                                 \
+  (t)->lpVtbl->GetTextRenderingParams(t, a)
+#define ID2D1RenderTarget_SaveDrawingState(t, a) (t)->lpVtbl->SaveDrawingState(t, a)
+#define ID2D1RenderTarget_RestoreDrawingState(t, a)                                    \
+  (t)->lpVtbl->RestoreDrawingState(t, a)
+#define ID2D1DrawingStateBlock_QueryInterface(t, a, b)                                 \
+  (t)->lpVtbl->QueryInterface(t, a, b)
+#define ID2D1DrawingStateBlock_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1DrawingStateBlock_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1DrawingStateBlock_GetFactory(t, a) (t)->lpVtbl->GetFactory(t, a)
+#define ID2D1DrawingStateBlock_GetDescription(t, a) (t)->lpVtbl->GetDescription(t, a)
+#define ID2D1DrawingStateBlock_SetDescription(t, a) (t)->lpVtbl->SetDescription(t, a)
+#define ID2D1DrawingStateBlock_SetTextRenderingParams(t, a)                            \
+  (t)->lpVtbl->SetTextRenderingParams(t, a)
+#define ID2D1DrawingStateBlock_GetTextRenderingParams(t, a)                            \
+  (t)->lpVtbl->GetTextRenderingParams(t, a)
 #define ID2D1Factory_Release(this) (this)->lpVtbl->Release(this)
 #define ID2D1Factory_GetDesktopDpi(this, A, B) (this)->lpVtbl->GetDesktopDpi(this, A, B)
 #define ID2D1Factory_CreateRectangleGeometry(this, A, B)                               \
@@ -870,10 +923,8 @@ typedef struct {
   D2dResource resource;
   IWICBitmap *bitmap;
   D2dSurface surface;
-  D2D1_MATRIX_3X2_F transform;
-  D2D1_ANTIALIAS_MODE antialias;
-  D2D1_TEXT_ANTIALIAS_MODE text_antialias;
-  D2D1_TAG tag1, tag2;
+  D2D1_DRAWING_STATE_DESCRIPTION state;
+  IDWriteRenderingParams *params;
   FLOAT dpi_x, dpi_y;
   int drawing, clips;
   HRESULT error;
@@ -1118,6 +1169,8 @@ static const IID *const d2d_rounded_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geom
 static const IID *const d2d_ellipse_iids[] = {&IID_ID2D1Resource, &IID_ID2D1Geometry,
                                               &IID_ID2D1EllipseGeometry, NULL};
 
+#include "state.h"
+
 /* Render targets. */
 D2D_API D2dTarget *d2d_target(ID2D1RenderTarget *t) {
   return (D2dTarget *)t;
@@ -1125,7 +1178,7 @@ D2D_API D2dTarget *d2d_target(ID2D1RenderTarget *t) {
 
 D2D_API D2D1_MATRIX_3X2_F d2d_device_matrix(const D2dTarget *t) {
   D2D1_MATRIX_3X2_F dpi = {t->dpi_x / 96.0f, 0, 0, t->dpi_y / 96.0f, 0, 0};
-  return d2d_multiply(&t->transform, &dpi);
+  return d2d_multiply(&t->state.transform, &dpi);
 }
 
 D2D_API void d2d_premultiply(const D2dBrush *b, double *bgra) {
@@ -1153,7 +1206,7 @@ D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
   d2d_premultiply((const D2dBrush *)brush, color);
   if (!d2d_outline(&p, shape, &m, stroke, width, 0) ||
       !d2d_fill_polygon(&t->surface, &p, color, &t->clip[t->clips],
-                        t->antialias == D2D1_ANTIALIAS_MODE_ALIASED)) {
+                        t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
     t->error = E_OUTOFMEMORY;
   }
   d2d_polygon_free(&p);
@@ -1280,41 +1333,41 @@ D2D_API void d2d_target_fill_geometry(ID2D1RenderTarget *t, ID2D1Geometry *g,
 
 D2D_API void d2d_target_set_transform(ID2D1RenderTarget *t,
                                       const D2D1_MATRIX_3X2_F *m) {
-  d2d_target(t)->transform = *m;
+  d2d_target(t)->state.transform = *m;
 }
 
 D2D_API void d2d_target_get_transform(ID2D1RenderTarget *t, D2D1_MATRIX_3X2_F *m) {
-  *m = d2d_target(t)->transform;
+  *m = d2d_target(t)->state.transform;
 }
 
 D2D_API void d2d_target_set_antialias(ID2D1RenderTarget *t, D2D1_ANTIALIAS_MODE mode) {
-  d2d_target(t)->antialias = mode;
+  d2d_target(t)->state.antialiasMode = mode;
 }
 
 D2D_API D2D1_ANTIALIAS_MODE d2d_target_get_antialias(ID2D1RenderTarget *t) {
-  return d2d_target(t)->antialias;
+  return d2d_target(t)->state.antialiasMode;
 }
 
 D2D_API void d2d_target_set_text_antialias(ID2D1RenderTarget *t,
                                            D2D1_TEXT_ANTIALIAS_MODE mode) {
-  d2d_target(t)->text_antialias = mode;
+  d2d_target(t)->state.textAntialiasMode = mode;
 }
 
 D2D_API D2D1_TEXT_ANTIALIAS_MODE d2d_target_get_text_antialias(ID2D1RenderTarget *t) {
-  return d2d_target(t)->text_antialias;
+  return d2d_target(t)->state.textAntialiasMode;
 }
 
 D2D_API void d2d_target_set_tags(ID2D1RenderTarget *t, D2D1_TAG a, D2D1_TAG b) {
-  d2d_target(t)->tag1 = a;
-  d2d_target(t)->tag2 = b;
+  d2d_target(t)->state.tag1 = a;
+  d2d_target(t)->state.tag2 = b;
 }
 
 D2D_API void d2d_target_get_tags(ID2D1RenderTarget *t, D2D1_TAG *a, D2D1_TAG *b) {
   if (a) {
-    *a = d2d_target(t)->tag1;
+    *a = d2d_target(t)->state.tag1;
   }
   if (b) {
-    *b = d2d_target(t)->tag2;
+    *b = d2d_target(t)->state.tag2;
   }
 }
 
@@ -1371,9 +1424,31 @@ D2D_API void d2d_target_clear(ID2D1RenderTarget *self, const D2D1_COLOR_F *color
   double a = c.a < 0 ? 0 : c.a > 1 ? 1 : c.a;
   double bgra[4] = {c.b * a, c.g * a, c.r * a, a};
   const D2dClip *clip = &t->clip[t->clips];
-  for (int y = 0; y < t->surface.height; y++) {
+  if (clip->x0 >= clip->x1 || clip->y0 >= clip->y1) {
+    return;
+  }
+  int left = (int)clip->x0, right = (int)ceil(clip->x1), bottom = (int)ceil(clip->y1);
+  BYTE pixel[4];
+  for (int i = 0; i < 4; i++) {
+    double v = bgra[i] * 255.0;
+    pixel[i] = (BYTE)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5);
+  }
+  for (int y = (int)clip->y0; y < bottom; y++) {
     BYTE *row = t->surface.pixels + (size_t)y * t->surface.stride;
-    for (int x = 0; x < t->surface.width; x++) {
+    // Whole pixels are overwritten. Only fractional edges need the old color.
+    int start = (int)ceil(clip->x0), end = (int)clip->x1;
+    if (y < clip->y0 || y + 1 > clip->y1) {
+      end = start;
+    }
+    for (int x = left; x < right; x++) {
+      if (x == start && start < end) {
+        for (; x < end; x++) {
+          memcpy(row + 4 * x, pixel, 4);
+        }
+        if (x == right) {
+          break;
+        }
+      }
       double k = d2d_clip_coverage(clip, x, y, 0);
       for (int i = 0; k > 0 && i < 4; i++) {
         double v = bgra[i] * 255.0 * k + row[4 * x + i] * (1 - k);
@@ -1402,10 +1477,10 @@ D2D_API HRESULT d2d_target_end(ID2D1RenderTarget *self, D2D1_TAG *tag1,
   t->drawing = 0;
   t->error = S_OK;
   if (tag1) {
-    *tag1 = FAILED(hr) ? t->tag1 : 0;
+    *tag1 = FAILED(hr) ? t->state.tag1 : 0;
   }
   if (tag2) {
-    *tag2 = FAILED(hr) ? t->tag2 : 0;
+    *tag2 = FAILED(hr) ? t->state.tag2 : 0;
   }
   return hr;
 }
@@ -1450,6 +1525,7 @@ D2D_API D2D1_SIZE_U *d2d_target_pixel_size(ID2D1RenderTarget *self, D2D1_SIZE_U 
 
 D2D_API void d2d_target_destroy(void *self) {
   D2dTarget *t = (D2dTarget *)self;
+  d2d_replace_params(&t->params, NULL);
   if (t->bitmap) {
     d2d_release(t->bitmap);
   }
@@ -1476,6 +1552,10 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_target_get_antialias,
                                                          d2d_target_set_text_antialias,
                                                          d2d_target_get_text_antialias,
+                                                         d2d_target_set_params,
+                                                         d2d_target_get_params,
+                                                         d2d_save,
+                                                         d2d_restore,
                                                          d2d_target_set_tags,
                                                          d2d_target_get_tags,
                                                          d2d_target_push_clip,
@@ -1594,7 +1674,7 @@ D2D_API HRESULT d2d_factory_wic_target(ID2D1Factory *self, IWICBitmap *bitmap,
   d2d_add_ref(bitmap);
   t->bitmap = bitmap;
   t->surface = (D2dSurface){b->pixels, (int)b->width, (int)b->height, (int)b->stride};
-  t->transform = d2d_identity;
+  t->state.transform = d2d_identity;
   t->dpi_x = t->dpi_y = 96.0f;
   d2d_target_set_dpi((ID2D1RenderTarget *)t, p->dpiX, p->dpiY);
   t->clip[0] = (D2dClip){0, 0, b->width, b->height};
@@ -1603,9 +1683,9 @@ D2D_API HRESULT d2d_factory_wic_target(ID2D1Factory *self, IWICBitmap *bitmap,
 }
 
 static const ID2D1FactoryVtbl d2d_factory_methods = {
-    d2d_factory_query,   d2d_factory_add_ref, d2d_factory_release,
-    d2d_factory_reload,  d2d_factory_dpi,     d2d_factory_rectangle,
-    d2d_factory_rounded, d2d_factory_ellipse, d2d_factory_wic_target};
+    d2d_factory_query, d2d_factory_add_ref,   d2d_factory_release, d2d_factory_reload,
+    d2d_factory_dpi,   d2d_factory_rectangle, d2d_factory_rounded, d2d_factory_ellipse,
+    d2d_factory_block, d2d_factory_wic_target};
 static const IID *const d2d_factory_iids[] = {&IID_ID2D1Factory, NULL};
 
 D2D_API HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE type, REFIID riid,

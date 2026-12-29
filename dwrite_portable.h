@@ -110,6 +110,8 @@ struct IDWriteTextFormat {
   const IDWriteTextFormatVtbl *lpVtbl;
 };
 
+#include "rendering.h"
+
 typedef struct IDWriteFactoryVtbl {
   HRESULT (*QueryInterface)(IDWriteFactory *This, REFIID riid, void **object);
   ULONG (*AddRef)(IDWriteFactory *This);
@@ -119,7 +121,13 @@ typedef struct IDWriteFactoryVtbl {
                               DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style,
                               DWRITE_FONT_STRETCH stretch, FLOAT size,
                               const WCHAR *locale, IDWriteTextFormat **format);
+  HRESULT (*CreateCustomRenderingParams)(IDWriteFactory *, FLOAT, FLOAT, FLOAT,
+                                         DWRITE_PIXEL_GEOMETRY, DWRITE_RENDERING_MODE,
+                                         IDWriteRenderingParams **);
 } IDWriteFactoryVtbl;
+
+#define IDWriteFactory_CreateCustomRenderingParams(t, a, b, c, d, e, f)                \
+  (t)->lpVtbl->CreateCustomRenderingParams(t, a, b, c, d, e, f)
 
 struct IDWriteFactory {
   const IDWriteFactoryVtbl *lpVtbl;
@@ -406,7 +414,8 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
 }
 
 static const IDWriteFactoryVtbl dw_factory_methods = {
-    dw_factory_query, dw_factory_add_ref, dw_factory_release, dw_create_format};
+    dw_factory_query, dw_factory_add_ref, dw_factory_release, dw_create_format,
+    dw_create_params};
 static const IID *const dw_factory_iids[] = {&IID_IDWriteFactory, NULL};
 
 D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,
