@@ -256,7 +256,7 @@ D2D_API FLOAT dl_GetMaxHeight(IDWriteTextLayout *l) {
 typedef struct {
   DWRITE_CLUSTER_METRICS metric;
   DWRITE_HIT_TEST_METRICS hit;
-  FLOAT em;
+  FLOAT ascent, descent;
 } DwCell;
 
 typedef struct {
@@ -295,6 +295,37 @@ D2D_API FLOAT dl_advance(UINT32 c, FLOAT em) {
   return em * .55f;
 }
 
+/* Resolve once per formatting run using the application's collection. */
+D2D_API IDWriteFontFace *dl_face(IDWriteTextLayout *self, UINT32 pos,
+                                 DWRITE_TEXT_RANGE *run) {
+  IDWriteFontCollection *collection =
+      (IDWriteFontCollection *)dl_get(self, DL_COLLECTION, pos, run).object;
+  if (!collection) {
+    return NULL;
+  }
+  UINT32 index;
+  BOOL found;
+  IDWriteFontFamily *family = NULL;
+  IDWriteFont *font = NULL;
+  IDWriteFontFace *face = NULL;
+  if (FAILED(IDWriteFontCollection_FindFamilyName(
+          collection, dl_get(self, DL_FAMILY, pos, NULL).name, &index, &found)) ||
+      !found ||
+      FAILED(IDWriteFontCollection_GetFontFamily(collection, index, &family))) {
+    return NULL;
+  }
+  HRESULT hr = IDWriteFontFamily_GetFirstMatchingFont(
+      family, (DWRITE_FONT_WEIGHT)dl_get(self, DL_WEIGHT, pos, NULL).number,
+      (DWRITE_FONT_STRETCH)dl_get(self, DL_STRETCH, pos, NULL).number,
+      (DWRITE_FONT_STYLE)dl_get(self, DL_STYLE, pos, NULL).number, &font);
+  IDWriteFontFamily_Release(family);
+  if (SUCCEEDED(hr)) {
+    hr = IDWriteFont_CreateFontFace(font, &face);
+    IDWriteFont_Release(font);
+  }
+  return SUCCEEDED(hr) ? face : NULL;
+}
+
 D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
   DwLayout *l = (DwLayout *)self;
   DwTextFormat *f = &l->format;
@@ -313,6 +344,9 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
   m->layoutHeight = l->height;
   m->maxBidiReorderingDepth = 1;
   FLOAT word = 0;
+  IDWriteFontFace *face = NULL;
+  DWRITE_FONT_METRICS fm = {0};
+  DWRITE_TEXT_RANGE run = {0};
   BOOL rtl = f->reading == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT;
   for (UINT32 p = 0; p < l->length;) {
     DwCell *cell = &g->cells[g->count++];
@@ -337,8 +371,32 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
     c->isRightToLeft = rtl;
     c->canWrapLineAfter = c->isWhitespace || c->isNewline || c->isSoftHyphen ||
                           ch == '-' || ch == 0x200b || ch >= 0x2e80 || p == l->length;
-    cell->em = dl_get(self, DL_SIZE, start, NULL).size;
-    c->width = c->isNewline ? 0 : dl_advance(ch, cell->em);
+    if (start >= run.startPosition + run.length) {
+      if (face) {
+        IDWriteFontFace_Release(face);
+      }
+      face = dl_face(self, start, &run);
+      if (face) {
+        IDWriteFontFace_GetMetrics(face, &fm);
+      }
+    }
+    FLOAT em = dl_get(self, DL_SIZE, start, NULL).size;
+    cell->ascent = em * .95f;
+    cell->descent = em * .25f;
+    c->width = c->isNewline ? 0 : dl_advance(ch, em);
+    if (face && fm.designUnitsPerEm) {
+      FLOAT unit = em / fm.designUnitsPerEm;
+      cell->ascent = fm.ascent * unit;
+      cell->descent = fm.descent * unit;
+      UINT16 glyph;
+      DWRITE_GLYPH_METRICS gm;
+      if (!c->isNewline && !c->isSoftHyphen && ch != 0x200b &&
+          SUCCEEDED(IDWriteFontFace_GetGlyphIndices(face, &ch, 1, &glyph)) &&
+          SUCCEEDED(
+              IDWriteFontFace_GetDesignGlyphMetrics(face, &glyph, 1, &gm, FALSE))) {
+        c->width = gm.advanceWidth * unit;
+      }
+    }
     if (l->scale > 0) {
       c->width = floorf(c->width * l->scale + .5f) / l->scale;
     }
@@ -355,6 +413,9 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
       }
       word = 0;
     }
+  }
+  if (face) {
+    IDWriteFontFace_Release(face);
   }
   UINT32 first = 0;
   for (;;) {
@@ -387,12 +448,16 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
     }
     row->end = end;
     x = 0;
-    FLOAT em = end == first ? f->size : 0;
+    FLOAT ascent = end == first ? f->size * .95f : 0,
+          descent = end == first ? f->size * .25f : 0;
     for (UINT32 i = first; i < end; i++) {
       DwCell *cell = &g->cells[i];
       DWRITE_CLUSTER_METRICS *c = &cell->metric;
-      if (cell->em > em) {
-        em = cell->em;
+      if (cell->ascent > ascent) {
+        ascent = cell->ascent;
+      }
+      if (cell->descent > descent) {
+        descent = cell->descent;
       }
       line->length += c->length;
       x += c->width;
@@ -407,8 +472,8 @@ D2D_API HRESULT dl_geometry(IDWriteTextLayout *self, DwGeometry *g) {
       }
     }
     BOOL uniform = f->spacing_method == DWRITE_LINE_SPACING_METHOD_UNIFORM;
-    line->height = uniform ? f->spacing : em * 1.2f;
-    line->baseline = uniform ? f->baseline : em * .95f;
+    line->height = uniform ? f->spacing : ascent + descent;
+    line->baseline = uniform ? f->baseline : ascent;
     row->top = m->height;
     m->height += line->height;
     if (row->width > m->width) {
