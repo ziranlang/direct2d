@@ -105,13 +105,42 @@ typedef struct IDWriteTextFormatVtbl {
   FLOAT (*GetFontSize)(IDWriteTextFormat *This);
   UINT32 (*GetLocaleNameLength)(IDWriteTextFormat *This);
   HRESULT (*GetLocaleName)(IDWriteTextFormat *This, WCHAR *name, UINT32 size);
+  HRESULT (*SetTrimming)(IDWriteTextFormat *, const DWRITE_TRIMMING *,
+                         IDWriteInlineObject *);
+  HRESULT (*GetTrimming)(IDWriteTextFormat *, DWRITE_TRIMMING *,
+                         IDWriteInlineObject **);
 } IDWriteTextFormatVtbl;
+
+#define IDWriteTextFormat_SetTrimming(t, v, s) (t)->lpVtbl->SetTrimming(t, v, s)
+#define IDWriteTextFormat_GetTrimming(t, v, s) (t)->lpVtbl->GetTrimming(t, v, s)
+#define IDWriteTextFormat_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define IDWriteTextFormat_QueryInterface(t, i, o) (t)->lpVtbl->QueryInterface(t, i, o)
 
 struct IDWriteTextFormat {
   const IDWriteTextFormatVtbl *lpVtbl;
 };
 
 #include "rendering.h"
+
+typedef void *HMONITOR;
+static const IID IID_IDWriteNumberSubstitution = {
+    0x14885cc9, 0xbab0, 0x4f90, {0xb6, 0xed, 0x5c, 0x36, 0x6a, 0x2c, 0xd0, 0x3d}};
+typedef struct IDWriteNumberSubstitution IDWriteNumberSubstitution;
+
+typedef struct IDWriteNumberSubstitutionVtbl {
+  HRESULT (*QueryInterface)(IDWriteNumberSubstitution *, REFIID, void **);
+  ULONG (*AddRef)(IDWriteNumberSubstitution *);
+  ULONG (*Release)(IDWriteNumberSubstitution *);
+} IDWriteNumberSubstitutionVtbl;
+
+struct IDWriteNumberSubstitution {
+  const IDWriteNumberSubstitutionVtbl *lpVtbl;
+};
+
+#define IDWriteNumberSubstitution_QueryInterface(t, i, o)                              \
+  (t)->lpVtbl->QueryInterface(t, i, o)
+#define IDWriteNumberSubstitution_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define IDWriteNumberSubstitution_Release(t) (t)->lpVtbl->Release(t)
 
 typedef struct IDWriteFactoryVtbl {
   HRESULT (*QueryInterface)(IDWriteFactory *This, REFIID riid, void **object);
@@ -125,7 +154,22 @@ typedef struct IDWriteFactoryVtbl {
   HRESULT (*CreateCustomRenderingParams)(IDWriteFactory *, FLOAT, FLOAT, FLOAT,
                                          DWRITE_PIXEL_GEOMETRY, DWRITE_RENDERING_MODE,
                                          IDWriteRenderingParams **);
+  HRESULT (*CreateTypography)(IDWriteFactory *, IDWriteTypography **);
+  HRESULT (*CreateNumberSubstitution)(IDWriteFactory *,
+                                      DWRITE_NUMBER_SUBSTITUTION_METHOD, const WCHAR *,
+                                      BOOL, IDWriteNumberSubstitution **);
+  HRESULT (*CreateRenderingParams)(IDWriteFactory *, IDWriteRenderingParams **);
+  HRESULT (*CreateMonitorRenderingParams)(IDWriteFactory *, HMONITOR,
+                                          IDWriteRenderingParams **);
 } IDWriteFactoryVtbl;
+
+#define IDWriteFactory_CreateTypography(t, o) (t)->lpVtbl->CreateTypography(t, o)
+#define IDWriteFactory_CreateNumberSubstitution(t, m, l, b, o)                         \
+  (t)->lpVtbl->CreateNumberSubstitution(t, m, l, b, o)
+#define IDWriteFactory_CreateRenderingParams(t, o)                                     \
+  (t)->lpVtbl->CreateRenderingParams(t, o)
+#define IDWriteFactory_CreateMonitorRenderingParams(t, m, o)                           \
+  (t)->lpVtbl->CreateMonitorRenderingParams(t, m, o)
 
 #define IDWriteFactory_CreateCustomRenderingParams(t, a, b, c, d, e, f)                \
   (t)->lpVtbl->CreateCustomRenderingParams(t, a, b, c, d, e, f)
@@ -190,6 +234,8 @@ typedef struct {
   DWRITE_FLOW_DIRECTION flow;
   DWRITE_LINE_SPACING_METHOD spacing_method;
   FLOAT spacing, baseline;
+  DWRITE_TRIMMING trimming;
+  IDWriteInlineObject *sign;
 } DwTextFormat;
 
 D2D_API DwTextFormat *dw_format(IDWriteTextFormat *f) {
@@ -197,6 +243,10 @@ D2D_API DwTextFormat *dw_format(IDWriteTextFormat *f) {
 }
 
 D2D_API void dw_format_destroy(void *self) {
+  IDWriteInlineObject *sign = ((DwTextFormat *)self)->sign;
+  if (sign) {
+    IUnknown_Release((IUnknown *)sign);
+  }
   free(((DwTextFormat *)self)->family);
   free(((DwTextFormat *)self)->locale);
 }
@@ -346,6 +396,37 @@ D2D_API HRESULT dw_locale(IDWriteTextFormat *f, WCHAR *out, UINT32 size) {
   return dw_copy_name(dw_format(f)->locale, out, size);
 }
 
+D2D_API HRESULT dw_set_trimming(IDWriteTextFormat *self, const DWRITE_TRIMMING *trim,
+                                IDWriteInlineObject *sign) {
+  if (!trim || (unsigned)trim->granularity > DWRITE_TRIMMING_GRANULARITY_WORD) {
+    return E_INVALIDARG;
+  }
+  DwTextFormat *f = dw_format(self);
+  if (sign) {
+    IUnknown_AddRef((IUnknown *)sign);
+  }
+  if (f->sign) {
+    IUnknown_Release((IUnknown *)f->sign);
+  }
+  f->trimming = *trim;
+  f->sign = sign;
+  return S_OK;
+}
+
+D2D_API HRESULT dw_get_trimming(IDWriteTextFormat *self, DWRITE_TRIMMING *trim,
+                                IDWriteInlineObject **sign) {
+  if (!trim || !sign) {
+    return E_INVALIDARG;
+  }
+  DwTextFormat *f = dw_format(self);
+  *trim = f->trimming;
+  *sign = f->sign;
+  if (*sign) {
+    IUnknown_AddRef((IUnknown *)*sign);
+  }
+  return S_OK;
+}
+
 static const IDWriteTextFormatVtbl dw_format_methods = {
     dw_format_query,  dw_format_add_ref, dw_format_release, dw_set_alignment,
     dw_set_paragraph, dw_set_wrapping,   dw_set_reading,    dw_set_flow,
@@ -353,7 +434,7 @@ static const IDWriteTextFormatVtbl dw_format_methods = {
     dw_get_wrapping,  dw_get_reading,    dw_get_flow,       dw_get_tab,
     dw_get_spacing,   dw_family_length,  dw_family,         dw_weight,
     dw_style,         dw_stretch,        dw_size,           dw_locale_length,
-    dw_locale};
+    dw_locale,        dw_set_trimming,   dw_get_trimming};
 static const IID *const dw_format_iids[] = {&IID_IDWriteTextFormat, NULL};
 
 D2D_API WCHAR *dw_wide_copy(const WCHAR *s) {
@@ -414,9 +495,11 @@ D2D_API HRESULT dw_create_format(IDWriteFactory *self, const WCHAR *family,
   return S_OK;
 }
 
+#include "typography.h"
 static const IDWriteFactoryVtbl dw_factory_methods = {
-    dw_factory_query, dw_factory_add_ref, dw_factory_release, dw_create_format,
-    dw_create_params};
+    dw_factory_query,  dw_factory_add_ref, dw_factory_release,
+    dw_create_format,  dw_create_params,   dw_create_typography,
+    dw_create_numbers, dw_default_params,  dw_monitor_params};
 static const IID *const dw_factory_iids[] = {&IID_IDWriteFactory, NULL};
 
 D2D_API HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID riid,
