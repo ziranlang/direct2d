@@ -12,6 +12,10 @@
 #include <dwrite.h>
 #include <wincodec.h>
 
+/* Some MinGW C macros omit optional COM arguments. */
+#undef ID2D1RenderTarget_CreateBitmapBrush
+#define ID2D1RenderTarget_CreateBitmapBrush(t, b, p, s, o)                             \
+  (t)->lpVtbl->CreateBitmapBrush(t, b, p, s, o)
 #undef ID2D1Bitmap_GetSize
 #undef ID2D1Bitmap_GetPixelSize
 #undef ID2D1Bitmap_GetPixelFormat

@@ -22,6 +22,7 @@
       "com.h",
       "wic.h",
       "bitmap.h",
+      "brushes.h",
       "state.h",
       "rendering.h",
       "d2d1_portable.h",

@@ -462,9 +462,17 @@ typedef struct {
   int width, height, stride;
 } D2dSurface;
 
+typedef struct {
+  ID2D1Brush *brush;
+  D2D1_MATRIX_3X2_F inverse;
+  double solid[4];
+} D2dPaint;
+
+D2D_API void d2d_sample_brush(const D2dPaint *, int, int, double *);
+
 /* Fills POLYGON (nonzero winding) with COLOR (premultiplied BGRA, 0..1). */
 D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
-                             const double *color, const D2dClip *clip, int aliased) {
+                             const D2dPaint *paint, const D2dClip *clip, int aliased) {
   if (!p->count) {
     return 1;
   }
@@ -555,7 +563,11 @@ D2D_API int d2d_fill_polygon(const D2dSurface *s, const D2dPolygon *p,
       cover[x] = 0;
       if (c > 0) {
         c *= d2d_clip_coverage(clip, x, y, 0);
-        d2d_blend(row + 4 * x, color, c);
+        double sample[4];
+        if (paint->brush) {
+          d2d_sample_brush(paint, x, y, sample);
+        }
+        d2d_blend(row + 4 * x, paint->brush ? sample : paint->solid, c);
       }
     }
   }
@@ -700,6 +712,54 @@ typedef enum {
 } D2D1_BITMAP_INTERPOLATION_MODE;
 typedef struct ID2D1Bitmap ID2D1Bitmap;
 
+typedef enum {
+  D2D1_EXTEND_MODE_CLAMP,
+  D2D1_EXTEND_MODE_WRAP,
+  D2D1_EXTEND_MODE_MIRROR
+} D2D1_EXTEND_MODE;
+
+typedef struct {
+  D2D1_EXTEND_MODE extendModeX, extendModeY;
+  D2D1_BITMAP_INTERPOLATION_MODE interpolationMode;
+} D2D1_BITMAP_BRUSH_PROPERTIES;
+typedef struct ID2D1BitmapBrush ID2D1BitmapBrush;
+
+typedef struct ID2D1BitmapBrushVtbl {
+  D2D_BRUSH_METHODS(ID2D1BitmapBrush)
+  void (*SetExtendModeX)(ID2D1BitmapBrush *, D2D1_EXTEND_MODE);
+  void (*SetExtendModeY)(ID2D1BitmapBrush *, D2D1_EXTEND_MODE);
+  void (*SetInterpolationMode)(ID2D1BitmapBrush *, D2D1_BITMAP_INTERPOLATION_MODE);
+  void (*SetBitmap)(ID2D1BitmapBrush *, ID2D1Bitmap *);
+  D2D1_EXTEND_MODE (*GetExtendModeX)(ID2D1BitmapBrush *);
+  D2D1_EXTEND_MODE (*GetExtendModeY)(ID2D1BitmapBrush *);
+  D2D1_BITMAP_INTERPOLATION_MODE (*GetInterpolationMode)(ID2D1BitmapBrush *);
+  void (*GetBitmap)(ID2D1BitmapBrush *, ID2D1Bitmap **);
+} ID2D1BitmapBrushVtbl;
+
+struct ID2D1BitmapBrush {
+  const ID2D1BitmapBrushVtbl *lpVtbl;
+};
+
+#define ID2D1RenderTarget_CreateBitmapBrush(t, b, p, s, o)                             \
+  (t)->lpVtbl->CreateBitmapBrush(t, b, p, s, o)
+
+#define ID2D1BitmapBrush_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1BitmapBrush_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1BitmapBrush_GetOpacity(t) (t)->lpVtbl->GetOpacity(t)
+#define ID2D1BitmapBrush_SetOpacity(t, v) (t)->lpVtbl->SetOpacity(t, v)
+#define ID2D1BitmapBrush_SetTransform(t, v) (t)->lpVtbl->SetTransform(t, v)
+#define ID2D1BitmapBrush_GetTransform(t, v) (t)->lpVtbl->GetTransform(t, v)
+#define ID2D1BitmapBrush_GetFactory(t, v) (t)->lpVtbl->GetFactory(t, v)
+#define ID2D1BitmapBrush_SetExtendModeX(t, v) (t)->lpVtbl->SetExtendModeX(t, v)
+#define ID2D1BitmapBrush_SetExtendModeY(t, v) (t)->lpVtbl->SetExtendModeY(t, v)
+#define ID2D1BitmapBrush_SetInterpolationMode(t, v)                                    \
+  (t)->lpVtbl->SetInterpolationMode(t, v)
+#define ID2D1BitmapBrush_SetBitmap(t, v) (t)->lpVtbl->SetBitmap(t, v)
+#define ID2D1BitmapBrush_GetBitmap(t, v) (t)->lpVtbl->GetBitmap(t, v)
+#define ID2D1BitmapBrush_GetExtendModeX(t) (t)->lpVtbl->GetExtendModeX(t)
+#define ID2D1BitmapBrush_GetExtendModeY(t) (t)->lpVtbl->GetExtendModeY(t)
+#define ID2D1BitmapBrush_GetInterpolationMode(t) (t)->lpVtbl->GetInterpolationMode(t)
+
 typedef struct ID2D1BitmapVtbl {
   D2D_RESOURCE_METHODS(ID2D1Bitmap)
   D2D1_SIZE_F *(*GetSize)(ID2D1Bitmap *, D2D1_SIZE_F *);
@@ -732,6 +792,9 @@ typedef struct ID2D1RenderTargetVtbl {
                                        const D2D1_BITMAP_PROPERTIES *, ID2D1Bitmap **);
   void (*DrawBitmap)(ID2D1RenderTarget *, ID2D1Bitmap *, const D2D1_RECT_F *, FLOAT,
                      D2D1_BITMAP_INTERPOLATION_MODE, const D2D1_RECT_F *);
+  HRESULT (*CreateBitmapBrush)(ID2D1RenderTarget *, ID2D1Bitmap *,
+                               const D2D1_BITMAP_BRUSH_PROPERTIES *,
+                               const D2D1_BRUSH_PROPERTIES *, ID2D1BitmapBrush **);
   HRESULT (*CreateSolidColorBrush)(ID2D1RenderTarget *This, const D2D1_COLOR_F *color,
                                    const D2D1_BRUSH_PROPERTIES *properties,
                                    ID2D1SolidColorBrush **brush);
@@ -1286,6 +1349,7 @@ D2D_API D2D1_MATRIX_3X2_F d2d_device_matrix(const D2dTarget *t) {
 }
 
 #include "bitmap.h"
+#include "brushes.h"
 
 D2D_API void d2d_premultiply(const D2dBrush *b, double *bgra) {
   double a = b->color.a * b->opacity;
@@ -1345,14 +1409,23 @@ D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
   }
   D2D1_MATRIX_3X2_F m = d2d_device_matrix(t);
   D2dPolygon p = {0};
-  double color[4];
-  d2d_premultiply((const D2dBrush *)brush, color);
-  if (!stroke && shape->kind == D2D_SHAPE_RECT &&
-      d2d_fill_solid_box(t, shape, &m, color)) {
-    return;
+  D2dPaint paint = {0};
+  D2dBrush *base = (D2dBrush *)brush;
+  if (base->resource.base.lpVtbl == &d2d_brush_methods) {
+    d2d_premultiply(base, paint.solid);
+    if (!stroke && shape->kind == D2D_SHAPE_RECT &&
+        d2d_fill_solid_box(t, shape, &m, paint.solid)) {
+      return;
+    }
+  } else {
+    paint.brush = brush;
+    paint.inverse = d2d_multiply(&base->transform, &m);
+    if (!D2D1InvertMatrix(&paint.inverse)) {
+      return;
+    }
   }
   if (!d2d_outline(&p, shape, &m, stroke, width, 0) ||
-      !d2d_fill_polygon(&t->surface, &p, color, &t->clip[t->clips],
+      !d2d_fill_polygon(&t->surface, &p, &paint, &t->clip[t->clips],
                         t->state.antialiasMode == D2D1_ANTIALIAS_MODE_ALIASED)) {
     t->error = E_OUTOFMEMORY;
   }
@@ -1401,10 +1474,8 @@ D2D_API HRESULT d2d_target_brush(ID2D1RenderTarget *self, const D2D1_COLOR_F *co
   if (!b) {
     return E_OUTOFMEMORY;
   }
-  d2d_resource_init(&b->resource, d2d_target(self)->resource.factory);
+  d2d_init_brush(b, self, properties);
   b->color = *color;
-  b->opacity = properties ? properties->opacity : 1.0f;
-  b->transform = properties ? properties->transform : d2d_identity;
   *brush = (ID2D1SolidColorBrush *)b;
   return S_OK;
 }
@@ -1785,6 +1856,7 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_create_bitmap,
                                                          d2d_wic_bitmap,
                                                          d2d_draw_bitmap,
+                                                         d2d_create_tile,
                                                          d2d_target_brush,
                                                          d2d_target_line,
                                                          d2d_target_draw_rect,

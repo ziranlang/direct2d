@@ -210,26 +210,37 @@ D2D_API HRESULT d2d_wic_bitmap(ID2D1RenderTarget *t, IWICBitmapSource *src,
   return hr;
 }
 
-D2D_API const BYTE *d2d_texel(const D2dBitmap *b, int x, int y) {
+D2D_API int d2d_extend(int x, int n, D2D1_EXTEND_MODE mode) {
+  if (x >= 0 && x < n) {
+    return x;
+  }
+  if (mode == D2D1_EXTEND_MODE_CLAMP) {
+    return x < 0 ? 0 : n - 1;
+  }
+  int period = mode == D2D1_EXTEND_MODE_WRAP ? n : 2 * n;
+  x %= period;
   if (x < 0) {
-    x = 0;
+    x += period;
   }
-  if (y < 0) {
-    y = 0;
-  }
-  if (x >= (int)b->size.width) {
-    x = b->size.width - 1;
-  }
-  if (y >= (int)b->size.height) {
-    y = b->size.height - 1;
-  }
+  return x < n ? x : period - 1 - x;
+}
+
+D2D_API const BYTE *d2d_texel(const D2dBitmap *b, int x, int y, D2D1_EXTEND_MODE ex,
+                              D2D1_EXTEND_MODE ey) {
+  x = d2d_extend(x, b->size.width, ex);
+  y = d2d_extend(y, b->size.height, ey);
   return b->data + 4 * (y * b->size.width + x);
 }
 
 D2D_API void d2d_bitmap_sample(const D2dBitmap *b, double x, double y,
-                               D2D1_BITMAP_INTERPOLATION_MODE mode, BYTE *color) {
+                               D2D1_BITMAP_INTERPOLATION_MODE mode, D2D1_EXTEND_MODE ex,
+                               D2D1_EXTEND_MODE ey, BYTE *color) {
+  if (!(fabs(x) < 2147483646.0 && fabs(y) < 2147483646.0)) {
+    memset(color, 0, 4);
+    return;
+  }
   if (mode == D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR) {
-    const BYTE *p = d2d_texel(b, (int)x, (int)y);
+    const BYTE *p = d2d_texel(b, (int)floor(x), (int)floor(y), ex, ey);
     for (int i = 0; i < 4; i++) {
       color[i] = p[i];
     }
@@ -238,8 +249,9 @@ D2D_API void d2d_bitmap_sample(const D2dBitmap *b, double x, double y,
   // Linear samples straddle the neighboring texel centers.
   int u = (int)floor(x - 0.5), v = (int)floor(y - 0.5);
   double fx = x - 0.5 - u, fy = y - 0.5 - v;
-  const BYTE *a = d2d_texel(b, u, v), *r = d2d_texel(b, u + 1, v),
-             *d = d2d_texel(b, u, v + 1), *q = d2d_texel(b, u + 1, v + 1);
+  const BYTE *a = d2d_texel(b, u, v, ex, ey), *r = d2d_texel(b, u + 1, v, ex, ey),
+             *d = d2d_texel(b, u, v + 1, ex, ey),
+             *q = d2d_texel(b, u + 1, v + 1, ex, ey);
   for (int i = 0; i < 4; i++) {
     double top = a[i] + fx * (r[i] - a[i]), bottom = d[i] + fx * (q[i] - d[i]);
     // The BGRA8 sampler rounds each interpolation pass separately.
@@ -308,7 +320,8 @@ D2D_API void d2d_draw_bitmap(ID2D1RenderTarget *self, ID2D1Bitmap *bitmap,
         continue;
       }
       BYTE color[4];
-      d2d_bitmap_sample(b, u, v, mode, color);
+      d2d_bitmap_sample(b, u, v, mode, D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
+                        color);
       // Quantize premultiplied source channels before source-over blending.
       double weight = fmin(opacity, 1) * d2d_clip_coverage(clip, x, y, 0);
       int inverse = 255 - (int)(color[3] * weight + 0.5);
