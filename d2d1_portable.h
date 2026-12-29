@@ -718,6 +718,149 @@ typedef enum {
   D2D1_EXTEND_MODE_MIRROR
 } D2D1_EXTEND_MODE;
 
+typedef enum { D2D1_GAMMA_2_2, D2D1_GAMMA_1_0 } D2D1_GAMMA;
+
+typedef struct {
+  FLOAT position;
+  D2D1_COLOR_F color;
+} D2D1_GRADIENT_STOP;
+
+typedef struct {
+  D2D1_POINT_2F startPoint, endPoint;
+} D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES;
+
+typedef struct {
+  D2D1_POINT_2F center, gradientOriginOffset;
+  FLOAT radiusX, radiusY;
+} D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES;
+typedef struct ID2D1GradientStopCollection ID2D1GradientStopCollection;
+
+typedef struct ID2D1GradientStopCollectionVtbl {
+  D2D_RESOURCE_METHODS(ID2D1GradientStopCollection)
+  UINT (*GetGradientStopCount)(ID2D1GradientStopCollection *);
+  void (*GetGradientStops)(ID2D1GradientStopCollection *, D2D1_GRADIENT_STOP *, UINT);
+  D2D1_GAMMA (*GetColorInterpolationGamma)(ID2D1GradientStopCollection *);
+  D2D1_EXTEND_MODE (*GetExtendMode)(ID2D1GradientStopCollection *);
+} ID2D1GradientStopCollectionVtbl;
+
+struct ID2D1GradientStopCollection {
+  const ID2D1GradientStopCollectionVtbl *lpVtbl;
+};
+
+#define ID2D1RenderTarget_CreateGradientStopCollection(t, s, n, g, e, o)               \
+  (t)->lpVtbl->CreateGradientStopCollection(t, s, n, g, e, o)
+#define ID2D1GradientStopCollection_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1GradientStopCollection_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1GradientStopCollection_QueryInterface(t, a, b)                            \
+  (t)->lpVtbl->QueryInterface(t, a, b)
+#define ID2D1GradientStopCollection_GetFactory(t, a) (t)->lpVtbl->GetFactory(t, a)
+#define ID2D1GradientStopCollection_GetGradientStopCount(t)                            \
+  (t)->lpVtbl->GetGradientStopCount(t)
+#define ID2D1GradientStopCollection_GetGradientStops(t, a, b)                          \
+  (t)->lpVtbl->GetGradientStops(t, a, b)
+#define ID2D1GradientStopCollection_GetColorInterpolationGamma(t)                      \
+  (t)->lpVtbl->GetColorInterpolationGamma(t)
+#define ID2D1GradientStopCollection_GetExtendMode(t) (t)->lpVtbl->GetExtendMode(t)
+#define ID2D1RenderTarget_CreateLinearGradientBrush(t, p, b, c, o)                     \
+  (t)->lpVtbl->CreateLinearGradientBrush(t, p, b, c, o)
+typedef struct ID2D1LinearGradientBrush ID2D1LinearGradientBrush;
+
+typedef struct ID2D1LinearGradientBrushVtbl {
+  D2D_BRUSH_METHODS(ID2D1LinearGradientBrush)
+  void (*SetStartPoint)(ID2D1LinearGradientBrush *, D2D1_POINT_2F);
+  void (*SetEndPoint)(ID2D1LinearGradientBrush *, D2D1_POINT_2F);
+  D2D1_POINT_2F *(*GetStartPoint)(ID2D1LinearGradientBrush *, D2D1_POINT_2F *);
+  D2D1_POINT_2F *(*GetEndPoint)(ID2D1LinearGradientBrush *, D2D1_POINT_2F *);
+  void (*GetGradientStopCollection)(ID2D1LinearGradientBrush *,
+                                    ID2D1GradientStopCollection **);
+} ID2D1LinearGradientBrushVtbl;
+
+struct ID2D1LinearGradientBrush {
+  const ID2D1LinearGradientBrushVtbl *lpVtbl;
+};
+
+D2D_API D2D1_POINT_2F
+ID2D1LinearGradientBrush_GetStartPoint(ID2D1LinearGradientBrush *b) {
+  D2D1_POINT_2F v;
+  b->lpVtbl->GetStartPoint(b, &v);
+  return v;
+}
+
+D2D_API D2D1_POINT_2F
+ID2D1LinearGradientBrush_GetEndPoint(ID2D1LinearGradientBrush *b) {
+  D2D1_POINT_2F v;
+  b->lpVtbl->GetEndPoint(b, &v);
+  return v;
+}
+
+#define ID2D1LinearGradientBrush_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1LinearGradientBrush_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1LinearGradientBrush_QueryInterface(t, a, b)                               \
+  (t)->lpVtbl->QueryInterface(t, a, b)
+#define ID2D1LinearGradientBrush_GetFactory(t, a) (t)->lpVtbl->GetFactory(t, a)
+#define ID2D1LinearGradientBrush_SetOpacity(t, a) (t)->lpVtbl->SetOpacity(t, a)
+#define ID2D1LinearGradientBrush_GetOpacity(t) (t)->lpVtbl->GetOpacity(t)
+#define ID2D1LinearGradientBrush_SetTransform(t, a) (t)->lpVtbl->SetTransform(t, a)
+#define ID2D1LinearGradientBrush_GetTransform(t, a) (t)->lpVtbl->GetTransform(t, a)
+#define ID2D1LinearGradientBrush_GetGradientStopCollection(t, a)                       \
+  (t)->lpVtbl->GetGradientStopCollection(t, a)
+#define ID2D1LinearGradientBrush_SetStartPoint(t, a) (t)->lpVtbl->SetStartPoint(t, a)
+#define ID2D1LinearGradientBrush_SetEndPoint(t, a) (t)->lpVtbl->SetEndPoint(t, a)
+#define ID2D1RenderTarget_CreateRadialGradientBrush(t, p, b, c, o)                     \
+  (t)->lpVtbl->CreateRadialGradientBrush(t, p, b, c, o)
+typedef struct ID2D1RadialGradientBrush ID2D1RadialGradientBrush;
+
+typedef struct ID2D1RadialGradientBrushVtbl {
+  D2D_BRUSH_METHODS(ID2D1RadialGradientBrush)
+  void (*SetCenter)(ID2D1RadialGradientBrush *, D2D1_POINT_2F);
+  void (*SetGradientOriginOffset)(ID2D1RadialGradientBrush *, D2D1_POINT_2F);
+  void (*SetRadiusX)(ID2D1RadialGradientBrush *, FLOAT);
+  void (*SetRadiusY)(ID2D1RadialGradientBrush *, FLOAT);
+  D2D1_POINT_2F *(*GetCenter)(ID2D1RadialGradientBrush *, D2D1_POINT_2F *);
+  D2D1_POINT_2F *(*GetGradientOriginOffset)(ID2D1RadialGradientBrush *,
+                                            D2D1_POINT_2F *);
+  FLOAT (*GetRadiusX)(ID2D1RadialGradientBrush *);
+  FLOAT (*GetRadiusY)(ID2D1RadialGradientBrush *);
+  void (*GetGradientStopCollection)(ID2D1RadialGradientBrush *,
+                                    ID2D1GradientStopCollection **);
+} ID2D1RadialGradientBrushVtbl;
+
+struct ID2D1RadialGradientBrush {
+  const ID2D1RadialGradientBrushVtbl *lpVtbl;
+};
+
+D2D_API D2D1_POINT_2F ID2D1RadialGradientBrush_GetCenter(ID2D1RadialGradientBrush *b) {
+  D2D1_POINT_2F v;
+  b->lpVtbl->GetCenter(b, &v);
+  return v;
+}
+
+D2D_API D2D1_POINT_2F
+ID2D1RadialGradientBrush_GetGradientOriginOffset(ID2D1RadialGradientBrush *b) {
+  D2D1_POINT_2F v;
+  b->lpVtbl->GetGradientOriginOffset(b, &v);
+  return v;
+}
+
+#define ID2D1RadialGradientBrush_Release(t) (t)->lpVtbl->Release(t)
+#define ID2D1RadialGradientBrush_AddRef(t) (t)->lpVtbl->AddRef(t)
+#define ID2D1RadialGradientBrush_QueryInterface(t, a, b)                               \
+  (t)->lpVtbl->QueryInterface(t, a, b)
+#define ID2D1RadialGradientBrush_GetFactory(t, a) (t)->lpVtbl->GetFactory(t, a)
+#define ID2D1RadialGradientBrush_SetOpacity(t, a) (t)->lpVtbl->SetOpacity(t, a)
+#define ID2D1RadialGradientBrush_GetOpacity(t) (t)->lpVtbl->GetOpacity(t)
+#define ID2D1RadialGradientBrush_SetTransform(t, a) (t)->lpVtbl->SetTransform(t, a)
+#define ID2D1RadialGradientBrush_GetTransform(t, a) (t)->lpVtbl->GetTransform(t, a)
+#define ID2D1RadialGradientBrush_GetGradientStopCollection(t, a)                       \
+  (t)->lpVtbl->GetGradientStopCollection(t, a)
+#define ID2D1RadialGradientBrush_SetCenter(t, a) (t)->lpVtbl->SetCenter(t, a)
+#define ID2D1RadialGradientBrush_SetGradientOriginOffset(t, a)                         \
+  (t)->lpVtbl->SetGradientOriginOffset(t, a)
+#define ID2D1RadialGradientBrush_SetRadiusX(t, a) (t)->lpVtbl->SetRadiusX(t, a)
+#define ID2D1RadialGradientBrush_SetRadiusY(t, a) (t)->lpVtbl->SetRadiusY(t, a)
+#define ID2D1RadialGradientBrush_GetRadiusX(t) (t)->lpVtbl->GetRadiusX(t)
+#define ID2D1RadialGradientBrush_GetRadiusY(t) (t)->lpVtbl->GetRadiusY(t)
+
 typedef struct {
   D2D1_EXTEND_MODE extendModeX, extendModeY;
   D2D1_BITMAP_INTERPOLATION_MODE interpolationMode;
@@ -792,6 +935,20 @@ typedef struct ID2D1RenderTargetVtbl {
                                        const D2D1_BITMAP_PROPERTIES *, ID2D1Bitmap **);
   void (*DrawBitmap)(ID2D1RenderTarget *, ID2D1Bitmap *, const D2D1_RECT_F *, FLOAT,
                      D2D1_BITMAP_INTERPOLATION_MODE, const D2D1_RECT_F *);
+  HRESULT (*CreateGradientStopCollection)(ID2D1RenderTarget *,
+                                          const D2D1_GRADIENT_STOP *, UINT, D2D1_GAMMA,
+                                          D2D1_EXTEND_MODE,
+                                          ID2D1GradientStopCollection **);
+  HRESULT (*CreateLinearGradientBrush)(ID2D1RenderTarget *,
+                                       const D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES *,
+                                       const D2D1_BRUSH_PROPERTIES *,
+                                       ID2D1GradientStopCollection *,
+                                       ID2D1LinearGradientBrush **);
+  HRESULT (*CreateRadialGradientBrush)(ID2D1RenderTarget *,
+                                       const D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES *,
+                                       const D2D1_BRUSH_PROPERTIES *,
+                                       ID2D1GradientStopCollection *,
+                                       ID2D1RadialGradientBrush **);
   HRESULT (*CreateBitmapBrush)(ID2D1RenderTarget *, ID2D1Bitmap *,
                                const D2D1_BITMAP_BRUSH_PROPERTIES *,
                                const D2D1_BRUSH_PROPERTIES *, ID2D1BitmapBrush **);
@@ -1074,7 +1231,10 @@ typedef struct {
   FLOAT opacity;
   D2D1_MATRIX_3X2_F transform;
   D2D1_COLOR_F color;
+  int kind;
 } D2dBrush;
+
+enum { D2D_BRUSH_SOLID, D2D_BRUSH_TILE, D2D_BRUSH_LINEAR, D2D_BRUSH_RADIAL };
 
 typedef struct {
   D2dResource resource;
@@ -1411,7 +1571,7 @@ D2D_API void d2d_paint(ID2D1RenderTarget *self, const D2dShape *shape,
   D2dPolygon p = {0};
   D2dPaint paint = {0};
   D2dBrush *base = (D2dBrush *)brush;
-  if (base->resource.base.lpVtbl == &d2d_brush_methods) {
+  if (base->kind == D2D_BRUSH_SOLID) {
     d2d_premultiply(base, paint.solid);
     if (!stroke && shape->kind == D2D_SHAPE_RECT &&
         d2d_fill_solid_box(t, shape, &m, paint.solid)) {
@@ -1856,6 +2016,9 @@ static const ID2D1RenderTargetVtbl d2d_target_methods = {d2d_target_query,
                                                          d2d_create_bitmap,
                                                          d2d_wic_bitmap,
                                                          d2d_draw_bitmap,
+                                                         d2d_create_stops,
+                                                         d2d_create_linear,
+                                                         d2d_create_radial,
                                                          d2d_create_tile,
                                                          d2d_target_brush,
                                                          d2d_target_line,

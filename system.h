@@ -16,6 +16,11 @@
 #undef ID2D1RenderTarget_CreateBitmapBrush
 #define ID2D1RenderTarget_CreateBitmapBrush(t, b, p, s, o)                             \
   (t)->lpVtbl->CreateBitmapBrush(t, b, p, s, o)
+#undef ID2D1RenderTarget_CreateGradientStopCollection
+#define ID2D1RenderTarget_CreateGradientStopCollection(t, s, n, g, e, o)               \
+  (t)->lpVtbl->CreateGradientStopCollection(t, s, n, g, e, o)
+#undef ID2D1LinearGradientBrush_GetStartPoint
+#undef ID2D1LinearGradientBrush_GetEndPoint
 #undef ID2D1Bitmap_GetSize
 #undef ID2D1Bitmap_GetPixelSize
 #undef ID2D1Bitmap_GetPixelFormat
@@ -38,6 +43,12 @@ ZIRAN_D2D_AGGREGATE(ID2D1RenderTarget, D2D1_SIZE_U, GetPixelSize)
 ZIRAN_D2D_AGGREGATE(ID2D1Bitmap, D2D1_PIXEL_FORMAT, GetPixelFormat)
 ZIRAN_D2D_AGGREGATE(ID2D1Bitmap, D2D1_SIZE_F, GetSize)
 ZIRAN_D2D_AGGREGATE(ID2D1Bitmap, D2D1_SIZE_U, GetPixelSize)
+ZIRAN_D2D_AGGREGATE(ID2D1LinearGradientBrush, D2D1_POINT_2F, GetStartPoint)
+ZIRAN_D2D_AGGREGATE(ID2D1LinearGradientBrush, D2D1_POINT_2F, GetEndPoint)
+#undef ID2D1RadialGradientBrush_GetCenter
+#undef ID2D1RadialGradientBrush_GetGradientOriginOffset
+ZIRAN_D2D_AGGREGATE(ID2D1RadialGradientBrush, D2D1_POINT_2F, GetCenter)
+ZIRAN_D2D_AGGREGATE(ID2D1RadialGradientBrush, D2D1_POINT_2F, GetGradientOriginOffset)
 #undef ZIRAN_D2D_AGGREGATE
 
 #endif

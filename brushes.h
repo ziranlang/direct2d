@@ -99,6 +99,7 @@ D2D_API HRESULT d2d_create_tile(ID2D1RenderTarget *t, ID2D1Bitmap *b,
     return E_OUTOFMEMORY;
   }
   d2d_init_brush(&tile->base, t, props);
+  tile->base.kind = D2D_BRUSH_TILE;
   tile->base.resource.base.destroy = d2d_tile_destroy;
   if (p) {
     tile->props = *p;
@@ -110,9 +111,15 @@ D2D_API HRESULT d2d_create_tile(ID2D1RenderTarget *t, ID2D1Bitmap *b,
   return S_OK;
 }
 
+#include "gradients.h"
+
 D2D_API void d2d_sample_brush(const D2dPaint *paint, int x, int y, double *color) {
   double u, v;
   d2d_apply(&paint->inverse, x + 0.5, y + 0.5, &u, &v);
+  if (((const D2dBrush *)paint->brush)->kind != D2D_BRUSH_TILE) {
+    d2d_gradient_sample((const D2dGradient *)paint->brush, u, v, color);
+    return;
+  }
   const D2dTile *tile = (const D2dTile *)paint->brush;
   const D2dBitmap *b = (const D2dBitmap *)tile->bitmap;
   BYTE sample[4] = {0};
