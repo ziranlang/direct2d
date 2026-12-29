@@ -73,6 +73,7 @@ static const IID IID_IDWriteTextFormat = {
 typedef struct IDWriteFactory IDWriteFactory;
 typedef struct IDWriteTextFormat IDWriteTextFormat;
 typedef struct IDWriteFontCollection IDWriteFontCollection;
+#include "dwrite_types.h"
 
 typedef struct IDWriteTextFormatVtbl {
   HRESULT (*QueryInterface)(IDWriteTextFormat *This, REFIID riid, void **object);

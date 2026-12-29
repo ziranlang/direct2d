@@ -153,6 +153,7 @@ typedef struct ID2D1RoundedRectangleGeometry ID2D1RoundedRectangleGeometry;
 typedef struct ID2D1EllipseGeometry ID2D1EllipseGeometry;
 typedef struct ID2D1RenderTarget ID2D1RenderTarget;
 typedef struct ID2D1StrokeStyle ID2D1StrokeStyle;
+#include "d2d1_types.h"
 
 /* ---- matrices ---------------------------------------------------------- */
 

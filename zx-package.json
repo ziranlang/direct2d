@@ -29,6 +29,8 @@
       "rendering.h",
       "d2d1_portable.h",
       "dwrite_portable.h",
+      "dwrite_types.h",
+      "d2d1_types.h",
       "system.h"
     ]
   },
