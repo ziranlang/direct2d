@@ -4,7 +4,7 @@
   "name": "ziran/direct2d",
   "license": "BSD-3-Clause",
   "description": "C99 Direct2D and DirectWrite: portable rendering into WIC bitmaps, or the system libraries on Windows.",
-  "dependencies": {"ziran/raster": "962954be91bfcf86c86d7711482a08afd61ae88d"},
+  "dependencies": {"ziran/raster": "de1e7b8033a7cc82bac92210c805b00590257f3f"},
   "entries": {
     "d2d1": {
       "source": "d2d1.c",
